@@ -1,0 +1,5 @@
+module CLibUSB {
+    header "libusb.h"
+    link "objc"
+    export *
+}
