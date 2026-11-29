@@ -324,8 +324,9 @@ public final class MTPDevice: @unchecked Sendable {
             let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
             let mod = attrs?[.modificationDate] as? Date ?? Date()
             let created = attrs?[.creationDate] as? Date ?? mod
+            let format = MTPFormat.forFileName(name)
             let info = objectInfoDataset(storage: storage, parent: parent, name: name,
-                                         format: MTPFormat.undefined, size: source.totalLength,
+                                         format: format, size: source.totalLength,
                                          created: created, modified: mod)
             let resp = try transact(PTPOp.sendObjectInfo, [storage, parent], dataOut: BytesSource(info))
             guard resp.params.count >= 3 else { throw MTPError.protocolError("새 파일 핸들을 받지 못했습니다") }
@@ -333,7 +334,7 @@ public final class MTPDevice: @unchecked Sendable {
             _ = try transact(PTPOp.sendObject, dataOut: source, control: control)
             return MTPObject(handle: handle, storageID: storage,
                              parent: parent == Self.rootHandle ? 0 : parent, name: name,
-                             format: MTPFormat.undefined, size: source.totalLength, created: created, modified: mod)
+                             format: format, size: source.totalLength, created: created, modified: mod)
         }
     }
 
@@ -452,6 +453,7 @@ public final class MTPDevice: @unchecked Sendable {
                 if !wasFull { break }
             }
             if containerLen % UInt64(transport.maxPacket) == 0 { try transport.writeZeroLengthPacket() }
+            if op == PTPOp.sendObject { MTPLog.log("SendObject sent=\(sent) containerLen=\(containerLen)") }
         }
 
         // 2b. Data in (or an early response)
@@ -485,6 +487,9 @@ public final class MTPDevice: @unchecked Sendable {
                 received += UInt64(m)
                 lastWasFull = m == Self.chunk
                 control?.onProgress?(received, max(total, received))
+            }
+            if op == PTPOp.getObject {
+                MTPLog.log("GetObject first=\(n) len=\(len) total=\(total) received=\(received)")
             }
         }
 

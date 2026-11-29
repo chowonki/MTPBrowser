@@ -228,6 +228,7 @@ enum FileOps {
             var isDir: ObjCBool = false
             guard fm.fileExists(atPath: u.path, isDirectory: &isDir) else { continue }
 
+            var replacing: MTPObject?
             if names.contains(name.lowercased()) {
                 let dup = existing.first { $0.name.lowercased() == name.lowercased() }
                 // Merge into an existing folder of the same name without asking (like a copy into it).
@@ -240,7 +241,10 @@ enum FileOps {
                 }
                 switch resolver.resolve(name: name, destination: "이 폴더") {
                 case .replace:
-                    if let dup { try await entry.device.delete(dup.handle) }
+                    if !isDir.boolValue, let dup, !dup.isFolder {
+                        // Upload under a temporary name first; only drop the original once the copy landed.
+                        replacing = dup
+                    } else if let dup { try await entry.device.delete(dup.handle) }
                 case .keepBoth: name = ConflictResolver.uniqueName(name, existing: names)
                 case .skip: continue
                 case .stop: throw StopTransfer()
@@ -256,7 +260,14 @@ enum FileOps {
             } else {
                 item.currentFile = name
                 let size = UInt64((try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-                _ = try await entry.device.upload(file: u, name: name, storage: storage, parent: parent, control: item.control)
+                if let old = replacing {
+                    let tempName = ".mtpbrowser-\(UUID().uuidString.prefix(8))-" + name
+                    let new = try await entry.device.upload(file: u, name: tempName, storage: storage, parent: parent, control: item.control)
+                    try await entry.device.delete(old.handle)
+                    try await entry.device.rename(new.handle, to: name)
+                } else {
+                    _ = try await entry.device.upload(file: u, name: name, storage: storage, parent: parent, control: item.control)
+                }
                 item.baseDone += size
                 item.done = item.baseDone
                 item.filesDone += 1

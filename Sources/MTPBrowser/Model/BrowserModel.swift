@@ -520,7 +520,9 @@ final class BrowserModel: ObservableObject {
     func move(_ payload: [DragPayload], into folder: MTPObject?) {
         guard let l = location, let e = entry else { return }
         let parent = folder?.handle ?? l.folder.handle
-        let movable = payload.filter { $0.deviceID == l.deviceID && $0.handle != parent }
+        // Never "move" into the folder an item is already in (Android drops it from its index),
+        // nor a folder into itself.
+        let movable = payload.filter { $0.deviceID == l.deviceID && $0.handle != parent && $0.parent != parent }
         guard !movable.isEmpty else { return }
         guard e.device.supportsMove else { errorMessage = "이 기기는 기기 내 이동을 지원하지 않습니다."; return }
         Task {
@@ -602,6 +604,7 @@ final class BrowserModel: ObservableObject {
     func dragPayload(for obj: MTPObject) -> DragPayload? {
         guard let l = location else { return nil }
         return DragPayload(deviceID: l.deviceID, storageID: obj.storageID, handle: obj.handle,
+                           parent: obj.parent == 0 ? MTPDevice.rootHandle : obj.parent,
                            name: obj.name, isFolder: obj.isFolder, size: obj.size)
     }
 }

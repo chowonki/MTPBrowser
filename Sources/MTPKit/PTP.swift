@@ -51,6 +51,34 @@ enum MTPProp {
 public enum MTPFormat {
     public static let undefined: UInt16   = 0x3000
     public static let association: UInt16 = 0x3001
+
+    /// Object format code for a file name, so the phone's media index treats uploads correctly.
+    public static func forFileName(_ name: String) -> UInt16 {
+        switch (name as NSString).pathExtension.lowercased() {
+        case "txt", "log", "csv", "md": return 0x3004
+        case "html", "htm": return 0x3005
+        case "wav": return 0x3008
+        case "mp3": return 0x3009
+        case "avi": return 0x300A
+        case "mpg", "mpeg": return 0x300B
+        case "asf": return 0x300C
+        case "jpg", "jpeg": return 0x3801
+        case "tif", "tiff": return 0x380D
+        case "bmp": return 0x3804
+        case "gif": return 0x3807
+        case "png": return 0x380B
+        case "heic", "heif", "webp", "dng": return 0x3000
+        case "wma": return 0xB901
+        case "ogg": return 0xB902
+        case "aac", "m4a": return 0xB903
+        case "flac": return 0xB906
+        case "wmv": return 0xB981
+        case "mp4", "m4v", "mov": return 0xB982
+        case "3gp": return 0xB984
+        case "pls": return 0xBA14
+        default: return 0x3000
+        }
+    }
 }
 
 // MARK: - Errors

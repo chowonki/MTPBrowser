@@ -2,46 +2,82 @@ import SwiftUI
 import AppKit
 import MTPKit
 
+private struct ItemFramesKey: PreferenceKey {
+    static var defaultValue: [UInt32: CGRect] = [:]
+    static func reduce(value: inout [UInt32: CGRect], nextValue: () -> [UInt32: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { $1 })
+    }
+}
+
 struct IconGridView: View {
     @EnvironmentObject var model: BrowserModel
     @State private var anchor: UInt32?
     @State private var dropTargeted = false
+    // Marquee (rubber-band) selection
+    @State private var frames: [UInt32: CGRect] = [:]
+    @State private var marquee: CGRect?
+    @State private var marqueeBase: Set<UInt32> = []
 
     private var cellWidth: CGFloat { max(84, model.iconSize + 40) }
 
     var body: some View {
         let items = model.displayedItems
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: cellWidth, maximum: cellWidth), spacing: 6)],
-                          alignment: .center, spacing: 14) {
-                    ForEach(items) { obj in
-                        IconCell(object: obj, iconSize: model.iconSize, width: cellWidth,
-                                 selected: model.selection.contains(obj.handle))
-                            .id(obj.handle)
-                            .simultaneousGesture(TapGesture(count: 2).onEnded { model.open(obj) })
-                            .simultaneousGesture(TapGesture().onEnded { select(obj, in: items) })
-                            .onDrag {
-                                if !model.selection.contains(obj.handle) { model.selection = [obj.handle] }
-                                return DragDrop.provider(for: obj, model: model)
+        GeometryReader { viewport in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    ZStack(alignment: .topLeading) {
+                        // Empty-space hit area: click clears selection, drag draws the marquee.
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture { model.selection = [] }
+                            .gesture(marqueeGesture(items: items))
+
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: cellWidth, maximum: cellWidth), spacing: 6)],
+                                  alignment: .center, spacing: 14) {
+                            ForEach(items) { obj in
+                                IconCell(object: obj, iconSize: model.iconSize, width: cellWidth,
+                                         selected: model.selection.contains(obj.handle))
+                                    .background(GeometryReader { g in
+                                        Color.clear.preference(key: ItemFramesKey.self,
+                                                               value: [obj.handle: g.frame(in: .named("iconGrid"))])
+                                    })
+                                    .id(obj.handle)
+                                    .simultaneousGesture(TapGesture(count: 2).onEnded { model.open(obj) })
+                                    .simultaneousGesture(TapGesture().onEnded { select(obj, in: items) })
+                                    .onDrag {
+                                        if !model.selection.contains(obj.handle) { model.selection = [obj.handle] }
+                                        return DragDrop.provider(for: obj, model: model)
+                                    }
+                                    .contextMenu { ItemContextMenu(object: obj) }
                             }
-                            .contextMenu { ItemContextMenu(object: obj) }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 16)
+                        .frame(maxWidth: .infinity, alignment: .top)
+
+                        if let r = marquee {
+                            Rectangle()
+                                .fill(Color.primary.opacity(0.08))
+                                .overlay(Rectangle().strokeBorder(Color.primary.opacity(0.35), lineWidth: 1))
+                                .frame(width: r.width, height: r.height)
+                                .offset(x: r.minX, y: r.minY)
+                                .allowsHitTesting(false)
+                        }
                     }
+                    .frame(minHeight: viewport.size.height, alignment: .top)
+                    .coordinateSpace(name: "iconGrid")
+                    .onPreferenceChange(ItemFramesKey.self) { frames = $0 }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 16)
-                .frame(maxWidth: .infinity, alignment: .top)
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { model.selection = [] }
-            .onChange(of: model.selection) { _, sel in
-                if sel.count == 1, let h = sel.first { proxy.scrollTo(h) }
+                .onChange(of: model.selection) { _, sel in
+                    if marquee == nil, sel.count == 1, let h = sel.first { proxy.scrollTo(h) }
+                }
             }
         }
         .background(Color(nsColor: .textBackgroundColor))
         .overlay {
             if dropTargeted {
                 RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, lineWidth: 3).padding(2)
+                    .allowsHitTesting(false)
             }
         }
         .onDrop(of: DragDrop.acceptedTypes, isTargeted: $dropTargeted) { providers in
@@ -54,6 +90,30 @@ struct IconGridView: View {
         }
         .focusable()
         .focusEffectDisabled()
+    }
+
+    private func marqueeGesture(items: [MTPObject]) -> some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .named("iconGrid"))
+            .onChanged { v in
+                if marquee == nil {
+                    let flags = NSEvent.modifierFlags
+                    marqueeBase = flags.contains(.command) || flags.contains(.shift) ? model.selection : []
+                }
+                let r = CGRect(x: min(v.startLocation.x, v.location.x), y: min(v.startLocation.y, v.location.y),
+                               width: abs(v.location.x - v.startLocation.x), height: abs(v.location.y - v.startLocation.y))
+                marquee = r
+                let hit = Set(frames.compactMap { $0.value.intersects(r) ? $0.key : nil })
+                // ⌘ toggles items inside the marquee; otherwise add to the base selection.
+                if NSEvent.modifierFlags.contains(.command) {
+                    model.selection = marqueeBase.symmetricDifference(hit)
+                } else {
+                    model.selection = marqueeBase.union(hit)
+                }
+            }
+            .onEnded { _ in
+                marquee = nil
+                if let first = items.first(where: { model.selection.contains($0.handle) }) { anchor = first.handle }
+            }
     }
 
     private func select(_ obj: MTPObject, in items: [MTPObject]) {

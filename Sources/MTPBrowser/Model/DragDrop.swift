@@ -3,14 +3,11 @@ import SwiftUI
 import UniformTypeIdentifiers
 import MTPKit
 
-extension UTType {
-    static let mtpObject = UTType(exportedAs: "com.chowonki.mtpbrowser.object")
-}
-
 struct DragPayload: Codable, Hashable {
     var deviceID: String
     var storageID: UInt32
     var handle: UInt32
+    var parent: UInt32
     var name: String
     var isFolder: Bool
     var size: UInt64
@@ -18,25 +15,32 @@ struct DragPayload: Codable, Hashable {
 
 @MainActor
 enum DragDrop {
-    /// Item provider for dragging an object out of the browser.
-    /// Inside the app it carries a `DragPayload` (move); to Finder it is a lazily downloaded file.
+    /// Objects currently being dragged out of a browser window. Kept in-process (instead of
+    /// on the pasteboard) so Finder only ever sees the real file promise.
+    private static var activeDrag: (payloads: [UInt32: DragPayload], started: Date)?
+
+    /// Item provider for dragging an object out of the browser: to Finder it is a lazily
+    /// downloaded file; dropped back inside the app it becomes a move.
     static func provider(for obj: MTPObject, model: BrowserModel) -> NSItemProvider {
         let provider = NSItemProvider()
         guard let payload = model.dragPayload(for: obj), let entry = model.entry else { return provider }
         provider.suggestedName = obj.name
 
-        if let data = try? JSONEncoder().encode(payload) {
-            provider.registerDataRepresentation(forTypeIdentifier: UTType.mtpObject.identifier,
-                                                visibility: .ownProcess) { completion in
-                completion(data, nil)
-                return nil
-            }
+        // Remember everything that is part of this drag (the whole selection when dragging a selected item).
+        var map = [obj.handle: payload]
+        if model.selection.contains(obj.handle) {
+            for o in model.selectedItems { if let p = model.dragPayload(for: o) { map[o.handle] = p } }
         }
+        if let a = activeDrag, Date().timeIntervalSince(a.started) < 1 {
+            map.merge(a.payloads) { a, _ in a }
+        }
+        activeDrag = (map, Date())
 
         let typeID = obj.isFolder ? UTType.folder.identifier : obj.utType.identifier
         provider.registerFileRepresentation(forTypeIdentifier: typeID, fileOptions: [], visibility: .all) { completion in
-            let progress = Progress(totalUnitCount: Int64(clamping: obj.size))
+            let progress = Progress(totalUnitCount: Int64(clamping: max(obj.size, 1)))
             Task { @MainActor in
+                MTPLog.log("drag-out: providing \(obj.name) (\(obj.size) bytes)")
                 let folder = FileOps.newTempFolder()
                 let item = TransferItem(kind: .download, title: obj.name)
                 TransferManager.shared.add(item)
@@ -46,9 +50,16 @@ enum DragDrop {
                     let urls = try await FileOps.download([obj], from: entry, into: folder, item: item, resolver: nil)
                     item.status = .finished
                     item.done = item.total
+                    item.localURL = urls.first
                     progress.completedUnitCount = progress.totalUnitCount
+                    if let u = urls.first {
+                        let attrs = try? FileManager.default.attributesOfItem(atPath: u.path)
+                        let size = (attrs?[.size] as? NSNumber)?.uint64Value ?? 0
+                        MTPLog.log("drag-out: ready \(u.path) (\(size) bytes)")
+                    }
                     completion(urls.first, false, nil)
                 } catch {
+                    MTPLog.log("drag-out: failed \(error)")
                     item.status = item.control.isCancelled ? .cancelled : .failed(error.localizedDescription)
                     completion(nil, false, error)
                 }
@@ -58,43 +69,47 @@ enum DragDrop {
         return provider
     }
 
-    static let acceptedTypes: [UTType] = [.mtpObject, .fileURL]
+    /// Everything a drop target accepts: Finder files plus our own lazily-provided items.
+    static let acceptedTypes: [UTType] = [.fileURL, .item]
 
     /// Handles a drop onto `folder` (nil = current folder).
     static func handleDrop(_ providers: [NSItemProvider], into folder: MTPObject?, model: BrowserModel) -> Bool {
-        let inApp = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.mtpObject.identifier) }
-        if !inApp.isEmpty {
-            Task { @MainActor in
-                var payloads: [DragPayload] = []
-                for p in inApp {
-                    if let data = await loadData(p, type: UTType.mtpObject.identifier),
-                       let d = try? JSONDecoder().decode(DragPayload.self, from: data) { payloads.append(d) }
-                }
-                model.move(payloads, into: folder)
-            }
+        let files = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+
+        // Our own drag coming back (no file URL, names match the active drag) → move on the device.
+        if files.isEmpty, let drag = activeDrag, Date().timeIntervalSince(drag.started) < 600 {
+            activeDrag = nil
+            let names = Set(providers.compactMap(\.suggestedName))
+            let recent = Date().timeIntervalSince(drag.started) < 60
+            let payloads = drag.payloads.values.filter { names.contains($0.name) || (names.isEmpty && recent) }
+            guard !payloads.isEmpty else { return false }
+            MTPLog.log("drop: in-app move of \(payloads.map(\.name))")
+            model.move(Array(payloads), into: folder)
             return true
         }
-        let files = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
         guard !files.isEmpty else { return false }
+        activeDrag = nil
         Task { @MainActor in
             var urls: [URL] = []
             for p in files {
-                if let u = await loadURL(p) { urls.append(u) }
+                if let u = await loadFileURL(p) { urls.append(u) }
             }
+            MTPLog.log("drop: upload \(urls.map(\.path))")
             model.upload(urls, into: folder)
         }
         return true
     }
 
-    private static func loadData(_ p: NSItemProvider, type: String) async -> Data? {
-        await withCheckedContinuation { cont in
-            p.loadDataRepresentation(forTypeIdentifier: type) { data, _ in cont.resume(returning: data) }
+    /// Reads the dropped file URL and resolves Finder's file-reference form
+    /// (file:///.file/id=…) into a real path, so names and contents are read correctly.
+    private static func loadFileURL(_ p: NSItemProvider) async -> URL? {
+        let raw: URL? = await withCheckedContinuation { cont in
+            p.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, _ in
+                cont.resume(returning: data.flatMap { URL(dataRepresentation: $0, relativeTo: nil) })
+            }
         }
-    }
-
-    private static func loadURL(_ p: NSItemProvider) async -> URL? {
-        await withCheckedContinuation { cont in
-            _ = p.loadObject(ofClass: URL.self) { url, _ in cont.resume(returning: url) }
-        }
+        guard let raw else { return nil }
+        let resolved = (raw as NSURL).filePathURL ?? raw
+        return resolved.standardizedFileURL
     }
 }

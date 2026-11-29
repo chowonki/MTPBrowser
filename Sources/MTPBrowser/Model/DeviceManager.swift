@@ -58,6 +58,7 @@ final class DeviceEntry: ObservableObject, Identifiable {
             MTPLog.log("storages: \(s.map { "\($0.displayName) 0x\(String($0.id, radix: 16))" })")
             storages = s
             state = s.isEmpty ? .needsUnlock : .ready
+            if !s.isEmpty && SelfTest.enabled { Task { await SelfTest.run(self) } }
         } catch {
             MTPLog.log("storages error: \(error)")
             if case .ready = state { return }
