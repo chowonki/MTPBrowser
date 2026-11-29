@@ -124,6 +124,15 @@ final class BrowserModel: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.reloadFavorites() }
             .store(in: &cancellables)
+        // Finder changed something on the device through the mounted volume.
+        NotificationCenter.default.publisher(for: .deviceContentChanged)
+            .debounce(for: .milliseconds(400), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.clearCache()
+                self.refresh()
+            }
+            .store(in: &cancellables)
         // Settings window changed a preference.
         NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .receive(on: RunLoop.main)
@@ -274,6 +283,8 @@ final class BrowserModel: ObservableObject {
             if location == loc { isLoading = false }
         }
     }
+
+    func clearCache() { cache.removeAll() }
 
     /// Lists a folder for the column view (cached).
     func children(of key: FolderKey) -> [MTPObject]? { cache[key].map(arrange) }

@@ -129,6 +129,7 @@ struct SettingsView: View {
     @AppStorage("showHidden") private var showHidden = false
     @AppStorage("foldersFirst") private var foldersFirst = true
     @AppStorage("confirmDelete") private var confirmDelete = true
+    @AppStorage("finderMount") private var finderMount = true
 
     var body: some View {
         TabView {
@@ -146,6 +147,7 @@ struct SettingsView: View {
                 Toggle("숨김 파일 보기 (‘.’으로 시작하는 항목)", isOn: $showHidden)
                 Toggle("폴더를 항상 위에 표시", isOn: $foldersFirst)
                 Toggle("삭제 전에 확인", isOn: $confirmDelete)
+                Toggle("연결한 기기를 Finder에 드라이브로 표시", isOn: $finderMount)
             }
             .padding(20)
             .tabItem { Label("일반", systemImage: "gearshape") }

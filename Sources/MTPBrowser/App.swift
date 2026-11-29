@@ -10,6 +10,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated {
+            for d in DeviceManager.shared.devices { d.forceUnmount() }
+        }
         try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("MTPBrowser"))
     }
 

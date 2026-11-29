@@ -83,6 +83,10 @@ struct ContentView: View {
         }
 
         ToolbarItem(placement: .primaryAction) {
+            if let e = model.entry { FinderToolbarButton(entry: e) }
+        }
+
+        ToolbarItem(placement: .primaryAction) {
             Button { showTransfers.toggle() } label: {
                 TransfersToolbarIcon()
             }
@@ -253,5 +257,20 @@ struct BrowserAlerts: ViewModifier {
         let c = model.deleteCandidates
         if c.count == 1 { return "“\(c[0].name)”을(를) 영구적으로 삭제하겠습니까?" }
         return "\(c.count)개 항목을 영구적으로 삭제하겠습니까?"
+    }
+}
+
+/// Opens (or mounts) the device in Finder.
+struct FinderToolbarButton: View {
+    @ObservedObject var entry: DeviceEntry
+
+    var body: some View {
+        Button {
+            if let p = entry.mountPath { FinderMount.reveal(p) }
+            else { Task { await entry.mountInFinder(); if let p = entry.mountPath { FinderMount.reveal(p) } } }
+        } label: {
+            Label("Finder에서 열기", systemImage: "externaldrive.connected.to.line.below")
+        }
+        .help(entry.mountPath == nil ? "Finder에 드라이브로 연결" : "Finder에서 열기")
     }
 }

@@ -24,7 +24,14 @@ enum DragDrop {
     static func provider(for obj: MTPObject, model: BrowserModel) -> NSItemProvider {
         let provider = NSItemProvider()
         guard let payload = model.dragPayload(for: obj), let entry = model.entry else { return provider }
-        provider.suggestedName = obj.name
+        // Finder appends the type's extension to the suggested name, so leave it off when it would repeat.
+        let ext = (obj.name as NSString).pathExtension
+        if !obj.isFolder, !ext.isEmpty,
+           obj.utType.preferredFilenameExtension?.lowercased() == ext.lowercased() {
+            provider.suggestedName = (obj.name as NSString).deletingPathExtension
+        } else {
+            provider.suggestedName = obj.name
+        }
 
         // Remember everything that is part of this drag (the whole selection when dragging a selected item).
         var map = [obj.handle: payload]

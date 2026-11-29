@@ -73,6 +73,12 @@ struct DeviceSidebarRows: View {
         }
         .selectionDisabled()
         .contextMenu {
+            if let path = entry.mountPath {
+                Button("Finder에서 열기") { FinderMount.reveal(path) }
+            } else {
+                Button("Finder에 연결") { Task { await entry.mountInFinder() } }
+            }
+            Divider()
             Button("연결 해제") { devices.eject(entry) }
             Button("다시 연결") { devices.retry(entry) }
             if let info = entry.info {

@@ -18,6 +18,10 @@ final class DeviceEntry: ObservableObject, Identifiable {
     @Published var state: State = .connecting
     @Published var info: MTPDeviceInfo?
     @Published var storages: [MTPStorage] = []
+    /// Where the device is mounted in Finder (WebDAV), if it is.
+    @Published var mountPath: String?
+    private var dav: DAVServer?
+    private var mounting = false
 
     init(candidate: MTPDeviceCandidate) {
         self.id = candidate.id
@@ -59,6 +63,8 @@ final class DeviceEntry: ObservableObject, Identifiable {
             storages = s
             state = s.isEmpty ? .needsUnlock : .ready
             if !s.isEmpty && SelfTest.enabled { Task { await SelfTest.run(self) } }
+            if let dav { await dav.update(storages: s) }
+            if !s.isEmpty && FinderMount.enabled && dav == nil { await mountInFinder() }
         } catch {
             MTPLog.log("storages error: \(error)")
             if case .ready = state { return }
@@ -68,7 +74,44 @@ final class DeviceEntry: ObservableObject, Identifiable {
 
     func storage(_ id: UInt32) -> MTPStorage? { storages.first { $0.id == id } }
 
-    func disconnect() async { await device.disconnect() }
+    func disconnect() async {
+        await unmountFromFinder()
+        await device.disconnect()
+    }
+
+    var volumeName: String {
+        name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+    }
+
+    func mountInFinder() async {
+        guard dav == nil, !mounting, !storages.isEmpty else { return }
+        mounting = true
+        defer { mounting = false }
+        let server = DAVServer(device: device, volumeName: volumeName, storages: storages)
+        do {
+            let port = try await server.start()
+            dav = server
+            let url = await server.mountURL
+            MTPLog.log("finder: WebDAV on port \(port), mounting \(url)")
+            mountPath = await FinderMount.mount(url: url)
+            MTPLog.log("finder: mounted at \(mountPath ?? "(failed)")")
+        } catch {
+            MTPLog.log("finder: server failed \(error)")
+        }
+    }
+
+    func unmountFromFinder() async {
+        if let p = mountPath { FinderMount.unmount(p) }
+        mountPath = nil
+        if let d = dav { await d.stop() }
+        dav = nil
+    }
+
+    /// For app termination (synchronous).
+    func forceUnmount() {
+        if let p = mountPath { FinderMount.forceUnmount(p) }
+        mountPath = nil
+    }
 }
 
 /// Watches the USB bus and keeps a list of connected MTP devices.
