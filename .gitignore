@@ -3,3 +3,5 @@ build/
 .swiftpm/
 *.xcodeproj/xcuserdata/
 .DS_Store
+build.log
+debug.log

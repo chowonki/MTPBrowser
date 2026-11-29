@@ -1,4 +1,5 @@
 import SwiftUI
+import QuickLook
 import AppKit
 import MTPKit
 

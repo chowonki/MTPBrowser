@@ -111,7 +111,9 @@ public final class MTPDevice: @unchecked Sendable {
     public func connect() async throws -> MTPDeviceInfo {
         try await run { [self] in
             try transport.open()
+            MTPLog.log("opened \(candidate.displayName) ep in=\(candidate.epIn) out=\(candidate.epOut) mps=\(candidate.maxPacketSize)")
             let info = try _getDeviceInfo()
+            MTPLog.log("device info: \(info.manufacturer) \(info.model) ops=\(info.operations.count)")
             self.info = info
             try _openSession()
             return info
@@ -491,7 +493,10 @@ public final class MTPDevice: @unchecked Sendable {
             guard n >= 12 else { continue }
             guard load16(4) == PTPContainerType.response.rawValue else { continue }
             let resp = parseResponse(count: n)
-            if resp.code != PTPResponseCode.ok { throw MTPError.response(code: resp.code, operation: op) }
+            if resp.code != PTPResponseCode.ok {
+                MTPLog.log("op 0x\(String(op, radix: 16)) → 0x\(String(resp.code, radix: 16))")
+                throw MTPError.response(code: resp.code, operation: op)
+            }
             return resp
         }
         throw MTPError.protocolError("응답을 받지 못했습니다")

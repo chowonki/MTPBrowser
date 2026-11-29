@@ -8,9 +8,9 @@ APP_NAME="MTP Browser"
 OUT=build
 APP="$OUT/$APP_NAME.app"
 
-echo "▸ swift build ($CONFIG, universal)"
-swift build -c "$CONFIG" --arch arm64 --arch x86_64
-BIN="$(swift build -c "$CONFIG" --arch arm64 --arch x86_64 --show-bin-path)/MTPBrowser"
+echo "▸ swift build ($CONFIG, arm64)"
+swift build -c "$CONFIG" --arch arm64
+BIN="$(swift build -c "$CONFIG" --arch arm64 --show-bin-path)/MTPBrowser"
 
 echo "▸ assembling $APP"
 rm -rf "$APP"

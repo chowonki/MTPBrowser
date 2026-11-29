@@ -62,11 +62,11 @@ enum DragDrop {
 
     /// Handles a drop onto `folder` (nil = current folder).
     static func handleDrop(_ providers: [NSItemProvider], into folder: MTPObject?, model: BrowserModel) -> Bool {
-        let internal = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.mtpObject.identifier) }
-        if !internal.isEmpty {
+        let inApp = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.mtpObject.identifier) }
+        if !inApp.isEmpty {
             Task { @MainActor in
                 var payloads: [DragPayload] = []
-                for p in internal {
+                for p in inApp {
                     if let data = await loadData(p, type: UTType.mtpObject.identifier),
                        let d = try? JSONDecoder().decode(DragPayload.self, from: data) { payloads.append(d) }
                 }

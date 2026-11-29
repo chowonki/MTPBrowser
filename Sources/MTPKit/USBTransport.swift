@@ -203,19 +203,25 @@ final class USBTransport {
         guard r == 0, let h else { throw USBError(code: r, context: "USB 기기를 열 수 없습니다") }
         handle = h
 
-        // macOS' own camera daemon (ptpcamerad) grabs MTP/PTP phones as soon as they are plugged in.
-        // Kill it (launchd restarts it later) and retry until we own the interface.
-        var attempt = 0
-        while true {
-            r = libusb_claim_interface(h, candidate.interfaceNumber)
-            if r == 0 { break }
-            attempt += 1
-            if attempt > 8 {
-                libusb_close(h); handle = nil
-                throw USBError(code: r, context: "다른 앱이 이 기기를 사용 중입니다. 사진·이미지 캡처·Android File Transfer 앱을 종료한 뒤 다시 시도하세요")
+        // macOS' own camera daemon (ptpcamerad) grabs MTP/PTP phones as soon as they are plugged in
+        // and launchd restarts it right after it is killed — so kill it and claim immediately.
+        r = libusb_claim_interface(h, candidate.interfaceNumber)
+        MTPLog.log("claim interface \(candidate.interfaceNumber) → \(r)")
+        if r != 0 {
+            MTPLog.log("processes before kill:\n" + Self.suspectProcesses())
+            outer: for round in 0..<12 {
+                Self.killCameraDaemons()
+                for _ in 0..<40 {
+                    r = libusb_claim_interface(h, candidate.interfaceNumber)
+                    if r == 0 { MTPLog.log("claimed after kill round \(round)"); break outer }
+                    Thread.sleep(forTimeInterval: 0.005)
+                }
             }
-            Self.killCameraDaemons()
-            Thread.sleep(forTimeInterval: 0.35)
+        }
+        if r != 0 {
+            MTPLog.log("claim failed \(r); processes now:\n" + Self.suspectProcesses())
+            libusb_close(h); handle = nil
+            throw USBError(code: r, context: "다른 앱이 이 기기를 사용 중입니다. 사진·이미지 캡처·Android File Transfer 앱을 종료한 뒤 다시 시도하세요")
         }
         if candidate.altSetting != 0 {
             _ = libusb_set_interface_alt_setting(h, candidate.interfaceNumber, candidate.altSetting)
@@ -231,8 +237,23 @@ final class USBTransport {
         handle = nil
     }
 
+    /// `ps` lines whose command looks like a camera / MTP daemon (diagnostics).
+    static func suspectProcesses() -> String {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/ps")
+        p.arguments = ["-axo", "pid,user,comm"]
+        let pipe = Pipe(); p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return "" }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        let keys = ["camera", "ptp", "mtp", "icd", "imagecapture", "android", "smartswitch", "photo"]
+        return String(decoding: data, as: UTF8.self).split(separator: "\n")
+            .filter { l in keys.contains { l.lowercased().contains($0) } }
+            .joined(separator: "\n")
+    }
+
     static func killCameraDaemons() {
-        for name in ["ptpcamerad", "mscamerad-xpc"] {
+        for name in ["ptpcamerad", "mscamerad-xpc", "icdd"] {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
             p.arguments = ["-9", name]
@@ -309,5 +330,22 @@ final class USBTransport {
             Thread.sleep(forTimeInterval: 0.05)
         }
         clearHalts()
+    }
+}
+
+
+/// Debug log, enabled by setting MTP_LOG to a file path.
+public enum MTPLog {
+    private static let path = ProcessInfo.processInfo.environment["MTP_LOG"]
+    private static let lock = NSLock()
+    public static func log(_ s: String) {
+        guard let path else { return }
+        lock.lock(); defer { lock.unlock() }
+        let line = "[\(Date())] \(s)\n"
+        if let h = FileHandle(forWritingAtPath: path) {
+            h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close()
+        } else {
+            FileManager.default.createFile(atPath: path, contents: Data(line.utf8))
+        }
     }
 }
