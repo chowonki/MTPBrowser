@@ -70,7 +70,7 @@ enum DragDrop {
     }
 
     /// Everything a drop target accepts: Finder files plus our own lazily-provided items.
-    static let acceptedTypes: [UTType] = [.fileURL, .item]
+    static let acceptedTypes: [UTType] = [.fileURL, .data, .folder]
 
     /// Handles a drop onto `folder` (nil = current folder).
     /// Anything that yields a real file URL is uploaded; only when nothing does, and one of our
@@ -122,6 +122,25 @@ enum DragDrop {
         if raw == nil, p.canLoadObject(ofClass: URL.self) {
             raw = await withCheckedContinuation { cont in
                 _ = p.loadObject(ofClass: URL.self) { url, _ in cont.resume(returning: url) }
+            }
+        }
+        // Fallback: whatever type SwiftUI handed us, try to read a file path/URL out of it.
+        if raw == nil {
+            for type in p.registeredTypeIdentifiers where raw == nil {
+                let data: Data? = await withCheckedContinuation { cont in
+                    p.loadDataRepresentation(forTypeIdentifier: type) { d, _ in cont.resume(returning: d) }
+                }
+                guard let data else { continue }
+                if let u = URL(dataRepresentation: data, relativeTo: nil), u.isFileURL { raw = u; break }
+                if let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) {
+                    if let paths = plist as? [String], let f = paths.first { raw = URL(fileURLWithPath: f); break }
+                    if let str = plist as? String, let u = URL(string: str), u.isFileURL { raw = u; break }
+                }
+                if let str = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines.union(.controlCharacters)) {
+                    if let u = URL(string: str), u.isFileURL { raw = u; break }
+                    if str.hasPrefix("/") { raw = URL(fileURLWithPath: str); break }
+                }
+                MTPLog.log("drop: type \(type) gave \(data.count) bytes: \(data.prefix(48).map { String(format: "%02x", $0) }.joined())")
             }
         }
         guard let raw, raw.isFileURL else { return nil }
