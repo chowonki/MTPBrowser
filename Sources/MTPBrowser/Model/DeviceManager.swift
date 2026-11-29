@@ -47,6 +47,7 @@ final class DeviceEntry: ObservableObject, Identifiable {
             info = try await device.connect()
             await refreshStorages()
         } catch {
+            MTPLog.log("connect error: \(error)")
             state = .failed(error.localizedDescription)
         }
     }
@@ -54,9 +55,11 @@ final class DeviceEntry: ObservableObject, Identifiable {
     func refreshStorages() async {
         do {
             let s = try await device.storages()
+            MTPLog.log("storages: \(s.map { "\($0.displayName) 0x\(String($0.id, radix: 16))" })")
             storages = s
             state = s.isEmpty ? .needsUnlock : .ready
         } catch {
+            MTPLog.log("storages error: \(error)")
             if case .ready = state { return }
             state = .needsUnlock
         }

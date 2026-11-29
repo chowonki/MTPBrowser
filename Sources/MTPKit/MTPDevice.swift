@@ -171,6 +171,7 @@ public final class MTPDevice: @unchecked Sendable {
             let sink = BytesSink()
             _ = try transact(PTPOp.getStorageIDs, dataIn: sink)
             var r = PTPReader(sink.bytes)
+            MTPLog.log("GetStorageIDs raw \(sink.bytes.count) bytes: \(sink.bytes.prefix(32).map { String(format: "%02x", $0) }.joined())")
             let ids = try r.u32Array().filter { $0 & 0xFFFF != 0 } // lower 16 bits 0 = not present
             return try ids.map { try _storageInfo($0) }
         }
