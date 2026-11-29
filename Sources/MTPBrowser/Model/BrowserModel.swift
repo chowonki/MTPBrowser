@@ -72,6 +72,7 @@ final class BrowserModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var selection = Set<UInt32>()
     @Published var searchText = ""
+    @Published var searchExpanded = false
     @Published var sortOrder: [KeyPathComparator<MTPObject>] = [KeyPathComparator(\MTPObject.name, comparator: .localizedStandard)]
     @Published var viewMode: ViewMode {
         didSet { UserDefaults.standard.set(viewMode.rawValue, forKey: "viewMode") }

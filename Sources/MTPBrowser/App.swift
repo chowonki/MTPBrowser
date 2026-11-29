@@ -100,6 +100,12 @@ struct BrowserCommands: Commands {
                 .disabled(model?.selection.isEmpty ?? true)
         }
 
+        CommandGroup(after: .textEditing) {
+            Button("찾기") { model?.searchExpanded = true }
+                .keyboardShortcut("f")
+                .disabled(model?.location == nil)
+        }
+
         CommandGroup(after: .pasteboard) {
             Button("전체 선택") { model?.selectAll() }
                 .keyboardShortcut("a")

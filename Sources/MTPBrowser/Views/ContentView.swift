@@ -14,11 +14,12 @@ struct ContentView: View {
             SidebarView()
                 .navigationSplitViewColumnWidth(min: 170, ideal: 210, max: 320)
         } detail: {
+            // Toolbar lives on the detail column so back/forward sit at the start of the
+            // content area, like Finder, instead of on the sidebar edge.
             DetailView()
+                .navigationTitle(model.title)
+                .toolbar { toolbarContent }
         }
-        .navigationTitle(model.title)
-        .toolbar { toolbarContent }
-        .searchable(text: $model.searchText, placement: .toolbar, prompt: "검색")
         .modifier(BrowserAlerts())
         .sheet(item: $model.infoTarget) { obj in
             InfoSheet(object: obj)
@@ -44,13 +45,18 @@ struct ContentView: View {
         }
 
         ToolbarItem(placement: .primaryAction) {
-            Picker("보기", selection: $model.viewMode) {
-                ForEach(ViewMode.allCases) { m in
-                    Label(m.title, systemImage: m.symbol).tag(m)
+            // Finder-style: one button showing the current view, with a dropdown.
+            Menu {
+                Picker("보기", selection: $model.viewMode) {
+                    ForEach(ViewMode.allCases) { m in
+                        Label(m.title, systemImage: m.symbol).tag(m)
+                    }
                 }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                Label(model.viewMode.title, systemImage: model.viewMode.symbol)
             }
-            .pickerStyle(.segmented)
-            .labelStyle(.iconOnly)
             .help("항목 보기 방식 변경")
         }
 
@@ -95,6 +101,10 @@ struct ContentView: View {
                 TransfersView()
                     .environmentObject(transfers)
             }
+        }
+
+        ToolbarItem(placement: .primaryAction) {
+            ExpandingSearchField()
         }
     }
 
@@ -272,5 +282,53 @@ struct FinderToolbarButton: View {
             Label("Finder에서 열기", systemImage: "externaldrive.connected.to.line.below")
         }
         .help(entry.mountPath == nil ? "Finder에 드라이브로 연결" : "Finder에서 열기")
+    }
+}
+
+/// Finder-style search: a magnifying-glass button that expands into a field when clicked
+/// (⌘F too) and collapses again when it is empty and loses focus or Esc is pressed.
+struct ExpandingSearchField: View {
+    @EnvironmentObject var model: BrowserModel
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Group {
+            if model.searchExpanded || !model.searchText.isEmpty {
+                HStack(spacing: 5) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("검색", text: $model.searchText)
+                        .textFieldStyle(.plain)
+                        .focused($focused)
+                        .frame(width: 170)
+                        .onExitCommand { collapse(clear: true) }
+                    if !model.searchText.isEmpty {
+                        Button { model.searchText = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                        .help("검색 지우기")
+                    }
+                }
+                .padding(.horizontal, 8)
+                .onAppear { focused = true }
+                .onChange(of: focused) { _, f in
+                    if !f && model.searchText.isEmpty { collapse(clear: false) }
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .trailing)))
+            } else {
+                Button { withAnimation(.snappy(duration: 0.2)) { model.searchExpanded = true } } label: {
+                    Label("검색", systemImage: "magnifyingglass")
+                }
+                .help("검색")
+            }
+        }
+        .onChange(of: model.searchExpanded) { _, e in if e { focused = true } }
+    }
+
+    private func collapse(clear: Bool) {
+        if clear { model.searchText = "" }
+        withAnimation(.snappy(duration: 0.2)) { model.searchExpanded = false }
+        focused = false
     }
 }
