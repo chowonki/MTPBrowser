@@ -38,13 +38,18 @@ struct FolderKey: Hashable {
 }
 
 enum ViewMode: String, CaseIterable, Identifiable {
-    case icons, list, columns
+    case icons, list, columns, gallery
     var id: String { rawValue }
     var title: String {
-        switch self { case .icons: "아이콘"; case .list: "목록"; case .columns: "계층" }
+        switch self { case .icons: "아이콘"; case .list: "목록"; case .columns: "계층"; case .gallery: "갤러리" }
     }
     var symbol: String {
-        switch self { case .icons: "square.grid.2x2"; case .list: "list.bullet"; case .columns: "rectangle.split.3x1" }
+        switch self {
+        case .icons: "square.grid.2x2"
+        case .list: "list.bullet"
+        case .columns: "rectangle.split.3x1"
+        case .gallery: "squares.below.rectangle"
+        }
     }
 }
 
@@ -353,6 +358,17 @@ final class BrowserModel: ObservableObject {
             item.status = item.control.isCancelled ? .cancelled : .failed(error.localizedDescription)
             throw error
         }
+    }
+
+    private var previewFiles: [UInt32: URL] = [:]
+
+    /// Full-size image for the gallery view (downloaded once to a temp file, then reused).
+    func previewImage(_ obj: MTPObject) async -> NSImage? {
+        guard obj.isImage, obj.size < 60 << 20 else { return nil }
+        if let u = previewFiles[obj.handle], let img = NSImage(contentsOf: u) { return img }
+        guard let u = try? await fetchToTemp(obj) else { return nil }
+        previewFiles[obj.handle] = u
+        return NSImage(contentsOf: u)
     }
 
     func openFile(_ obj: MTPObject) async {

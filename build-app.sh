@@ -16,11 +16,11 @@ echo "▸ assembling $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/MTPBrowser"
-# SwiftPM stamps the binary with sdk = deployment target (14.0), which makes AppKit fall back to the
-# pre-Tahoe look. Record the real SDK so macOS 26+ applies Liquid Glass (still runs on macOS 14).
+# SwiftPM stamps the binary with sdk = deployment target, which can make AppKit fall back to an
+# older look. Record the real SDK so the window gets the current Finder (Liquid Glass) appearance.
 SDKVER=$(xcrun --sdk macosx --show-sdk-version)
-xcrun vtool -set-build-version macos 14.0 "$SDKVER" -replace -output "$APP/Contents/MacOS/MTPBrowser" "$APP/Contents/MacOS/MTPBrowser"
-echo "▸ build version: macOS 14.0, SDK $SDKVER"
+xcrun vtool -set-build-version macos 26.0 "$SDKVER" -replace -output "$APP/Contents/MacOS/MTPBrowser" "$APP/Contents/MacOS/MTPBrowser"
+echo "▸ build version: macOS 26.0, SDK $SDKVER"
 cp Support/Info.plist "$APP/Contents/Info.plist"
 cp Sources/CLibUSB/COPYING.LGPL "$APP/Contents/Resources/libusb-LICENSE.txt"
 
@@ -46,6 +46,13 @@ cp -R "$APP" "$DMGDIR/"; ln -s /Applications "$DMGDIR/Applications"
 hdiutil create -volname "$APP_NAME" -srcfolder "$DMGDIR" -ov -format UDZO "$OUT/MTPBrowser-$VERSION.dmg" >/dev/null
 rm -rf "$DMGDIR"
 
+echo "▸ pkg"
+PKGROOT="$OUT/pkgroot"; rm -rf "$PKGROOT"; mkdir -p "$PKGROOT/Applications"
+cp -R "$APP" "$PKGROOT/Applications/"
+pkgbuild --root "$PKGROOT" --identifier "$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" Support/Info.plist)" \
+  --version "$VERSION" --install-location / "$OUT/MTPBrowser-$VERSION.pkg" >/dev/null
+rm -rf "$PKGROOT"
+
 echo "✓ $APP"
-echo "✓ $OUT/MTPBrowser-$VERSION.zip, $OUT/MTPBrowser-$VERSION.dmg"
+echo "✓ $OUT/MTPBrowser-$VERSION.zip, $OUT/MTPBrowser-$VERSION.dmg, $OUT/MTPBrowser-$VERSION.pkg"
 [[ "${OPEN:-1}" == "1" ]] && open "$APP" || true

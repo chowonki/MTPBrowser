@@ -1,7 +1,7 @@
 # MTP 브라우저 (MTP Browser)
 
 Android 휴대폰·카메라(MTP/PTP)의 파일을 **macOS 최신 Finder처럼** 탐색하는 네이티브 SwiftUI 앱입니다.
-Xcode 26 SDK로 빌드하면 사이드바·툴바가 macOS 26의 Liquid Glass 모양으로 그려집니다.
+macOS 27 Finder와 같은 생김새(떠 있는 사이드바, 유리 캡슐 툴바, 동그란 검색 버튼)이며 macOS 26 이상에서 실행됩니다.
 
 ## 기능
 

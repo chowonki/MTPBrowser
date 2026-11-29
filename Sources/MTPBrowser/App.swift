@@ -46,8 +46,7 @@ struct MTPBrowserApp: App {
                 .environmentObject(transfers)
         }
         .defaultSize(width: 1080, height: 680)
-        .windowToolbarStyle(.unified)
-        .commands { BrowserCommands() }
+                .commands { BrowserCommands() }
 
         Settings {
             SettingsView()
@@ -69,6 +68,8 @@ struct BrowserWindow: View {
 struct BrowserCommands: Commands {
     @FocusedObject var model: BrowserModel?
     @Environment(\.openWindow) private var openWindow
+    @AppStorage("showPathBar") private var showPathBar = false
+    @AppStorage("showStatusBar") private var showStatusBar = false
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -119,6 +120,11 @@ struct BrowserCommands: Commands {
             }
             Button("훑어보기") { model?.quickLook() }
                 .keyboardShortcut("y")
+            Divider()
+            Button(showPathBar ? "경로 막대 가리기" : "경로 막대 보기") { showPathBar.toggle() }
+                .keyboardShortcut("p", modifiers: [.command, .option])
+            Button(showStatusBar ? "상태 막대 가리기" : "상태 막대 보기") { showStatusBar.toggle() }
+                .keyboardShortcut("/")
             Divider()
         }
 

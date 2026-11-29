@@ -45,7 +45,6 @@ struct PathBar: View {
                 .padding(.horizontal, 10)
             }
             .frame(height: 24)
-            .background(.bar)
         }
     }
 
@@ -90,7 +89,6 @@ struct StatusBar: View {
             }
         }
         .frame(height: 24)
-        .background(.bar)
     }
 }
 

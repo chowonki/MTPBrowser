@@ -3,112 +3,265 @@ import QuickLook
 import AppKit
 import MTPKit
 
+/// One browser window, laid out like the macOS 27 Finder:
+/// floating sidebar · glass toolbar groups over the content · minimised search · optional path/status bars.
 struct ContentView: View {
     @EnvironmentObject var model: BrowserModel
-    @EnvironmentObject var devices: DeviceManager
     @EnvironmentObject var transfers: TransferManager
-    @State private var showTransfers = false
 
     var body: some View {
         NavigationSplitView {
             SidebarView()
-                .navigationSplitViewColumnWidth(min: 170, ideal: 210, max: 320)
+                .navigationSplitViewColumnWidth(min: 160, ideal: 190, max: 300)
+                .toolbar(removing: .sidebarToggle)
         } detail: {
-            // Toolbar lives on the detail column so back/forward sit at the start of the
-            // content area, like Finder, instead of on the sidebar edge.
             DetailView()
                 .navigationTitle(model.title)
-                .toolbar { toolbarContent }
+                .toolbar { BrowserToolbar() }
         }
         .modifier(BrowserAlerts())
         .sheet(item: $model.infoTarget) { obj in
             InfoSheet(object: obj)
         }
         .quickLookPreview($model.quickLookURL)
-        .onChange(of: transfers.active.count) { old, new in
-            if new > old { showTransfers = true }
-        }
     }
+}
 
-    @ToolbarContentBuilder
-    private var toolbarContent: some ToolbarContent {
+// MARK: - Toolbar
+
+/// Finder 27 order: ‹ › · title · view popup · group menu · [download | upload | …] · device · search.
+struct BrowserToolbar: ToolbarContent {
+    @EnvironmentObject var model: BrowserModel
+    @EnvironmentObject var transfers: TransferManager
+
+    var body: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
-            ControlGroup {
-                Button { model.goBack() } label: { Label("뒤로", systemImage: "chevron.left") }
-                    .disabled(!model.canGoBack)
-                    .help("뒤로")
-                Button { model.goForward() } label: { Label("앞으로", systemImage: "chevron.right") }
-                    .disabled(!model.canGoForward)
-                    .help("앞으로")
-            }
-            .controlGroupStyle(.navigation)
+            Button { model.goBack() } label: { Label("뒤로", systemImage: "chevron.left") }
+                .disabled(!model.canGoBack)
+                .help("뒤로")
+            Button { model.goForward() } label: { Label("앞으로", systemImage: "chevron.right") }
+                .disabled(!model.canGoForward)
+                .help("앞으로")
         }
 
         ToolbarItem(placement: .primaryAction) {
-            // Finder-style: one button showing the current view, with a dropdown.
-            Menu {
-                Picker("보기", selection: $model.viewMode) {
-                    ForEach(ViewMode.allCases) { m in
-                        Label(m.title, systemImage: m.symbol).tag(m)
-                    }
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            } label: {
-                Label(model.viewMode.title, systemImage: model.viewMode.symbol)
-            }
-            .help("항목 보기 방식 변경")
+            ViewModePicker()
         }
 
-        ToolbarItem(placement: .primaryAction) {
-            Menu {
-                Picker("정렬 기준", selection: sortKey) {
-                    Text("이름").tag(SortKey.name)
-                    Text("수정일").tag(SortKey.date)
-                    Text("크기").tag(SortKey.size)
-                    Text("종류").tag(SortKey.kind)
-                }
-                .pickerStyle(.inline)
-                Divider()
-                Toggle("폴더를 위에 표시", isOn: $model.foldersFirst)
-                Toggle("숨김 파일 보기", isOn: $model.showHidden)
-            } label: {
-                Label("정렬", systemImage: "square.grid.3x1.below.line.grid.1x2")
-            }
-            .help("항목 정렬 방식 변경")
-        }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
 
         ToolbarItem(placement: .primaryAction) {
+            SortMenu()
+        }
+
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button { model.download(model.selectedItems) } label: {
+                Label("Mac으로 받기", systemImage: "square.and.arrow.down")
+            }
+            .help("선택한 항목을 Mac으로 받기")
+            .disabled(model.selection.isEmpty)
+
+            Button { model.uploadWithPanel() } label: {
+                Label("Mac에서 올리기", systemImage: "square.and.arrow.up")
+            }
+            .help("Mac의 파일을 이 폴더에 올리기")
+            .disabled(model.location == nil)
+
             Menu {
                 ActionMenuItems()
             } label: {
-                Label("작업", systemImage: "ellipsis.circle")
+                Label("동작", systemImage: "ellipsis")
             }
+            .menuIndicator(.hidden)
             .help("선택한 항목으로 작업 수행")
             .disabled(model.location == nil)
         }
 
-        ToolbarItem(placement: .primaryAction) {
-            if let e = model.entry { FinderToolbarButton(entry: e) }
-        }
+        ToolbarSpacer(.fixed, placement: .primaryAction)
 
         ToolbarItem(placement: .primaryAction) {
-            Button { showTransfers.toggle() } label: {
-                TransfersToolbarIcon()
-            }
-            .help("전송")
-            .popover(isPresented: $showTransfers, arrowEdge: .bottom) {
-                TransfersView()
-                    .environmentObject(transfers)
+            DeviceMenu()
+        }
+
+        if !transfers.items.isEmpty {
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+            ToolbarItem(placement: .primaryAction) {
+                TransfersToolbarButton()
             }
         }
 
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+
         ToolbarItem(placement: .primaryAction) {
-            ExpandingSearchField()
+            ToolbarSearch()
+        }
+    }
+}
+
+/// Finder's search: a round magnifying-glass button that opens into a native search field (⌘F too).
+/// The field gets the text cursor right away and folds back to the button when editing ends while
+/// it is empty (click elsewhere, Tab) or on Esc.
+struct ToolbarSearch: View {
+    @EnvironmentObject var model: BrowserModel
+
+    var body: some View {
+        if model.searchExpanded || !model.searchText.isEmpty {
+            ToolbarSearchField(text: $model.searchText) {
+                withAnimation(.snappy(duration: 0.2)) { model.searchExpanded = false }
+            }
+            .frame(width: 190)
+        } else {
+            Button { withAnimation(.snappy(duration: 0.2)) { model.searchExpanded = true } } label: {
+                Label("검색", systemImage: "magnifyingglass")
+            }
+            .help("검색")
+        }
+    }
+}
+
+private struct ToolbarSearchField: NSViewRepresentable {
+    @Binding var text: String
+    var collapse: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let f = AutoFocusSearchField()
+        f.placeholderString = "검색"
+        f.stringValue = text
+        f.delegate = context.coordinator
+        f.sendsSearchStringImmediately = true
+        f.focusRingType = .none
+        return f
+    }
+
+    func updateNSView(_ f: NSSearchField, context: Context) {
+        context.coordinator.parent = self
+        if f.stringValue != text { f.stringValue = text }
+    }
+
+    final class AutoFocusSearchField: NSSearchField {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let w = window else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                w.makeFirstResponder(self)
+            }
         }
     }
 
+    final class Coordinator: NSObject, NSSearchFieldDelegate {
+        var parent: ToolbarSearchField
+        init(_ p: ToolbarSearchField) { parent = p }
+
+        func controlTextDidChange(_ note: Notification) {
+            guard let f = note.object as? NSSearchField else { return }
+            parent.text = f.stringValue
+        }
+
+        func controlTextDidEndEditing(_ note: Notification) {
+            guard let f = note.object as? NSSearchField else { return }
+            parent.text = f.stringValue
+            if f.stringValue.isEmpty { parent.collapse() }
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
+            if sel == #selector(NSResponder.cancelOperation(_:)) {
+                parent.text = ""
+                parent.collapse()
+                control.window?.makeFirstResponder(nil)
+                return true
+            }
+            return false
+        }
+    }
+}
+
+/// Finder's “보기” control: a pop-up button showing the current view's icon with ⌃⌄ arrows;
+/// clicking it pops a text-only menu (아이콘 / 목록 / 계층 / 갤러리) over the button, current item aligned.
+struct ViewModePicker: View {
+    @EnvironmentObject var model: BrowserModel
+
+    var body: some View {
+        ViewModePopUp(mode: $model.viewMode)
+            .help("항목 보기 방식 변경")
+    }
+}
+
+private struct ViewModePopUp: NSViewRepresentable {
+    @Binding var mode: ViewMode
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let b = NSPopUpButton(frame: .zero, pullsDown: false)
+        b.bezelStyle = .toolbar
+        b.isBordered = true
+        b.imagePosition = .imageOnly
+        b.setAccessibilityLabel("보기")
+        for m in ViewMode.allCases {
+            b.addItem(withTitle: m.title)
+            b.lastItem?.representedObject = m.rawValue
+        }
+        b.target = context.coordinator
+        b.action = #selector(Coordinator.changed(_:))
+        if let cell = b.cell as? NSPopUpButtonCell {
+            cell.usesItemFromMenu = false
+            cell.arrowPosition = .arrowAtBottom
+        }
+        apply(to: b)
+        return b
+    }
+
+    func updateNSView(_ b: NSPopUpButton, context: Context) {
+        context.coordinator.parent = self
+        apply(to: b)
+    }
+
+    private func apply(to b: NSPopUpButton) {
+        if let i = ViewMode.allCases.firstIndex(of: mode), b.indexOfSelectedItem != i { b.selectItem(at: i) }
+        let shown = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        shown.image = NSImage(systemSymbolName: mode.symbol, accessibilityDescription: mode.title)
+        (b.cell as? NSPopUpButtonCell)?.menuItem = shown
+    }
+
+    final class Coordinator: NSObject {
+        var parent: ViewModePopUp
+        init(_ p: ViewModePopUp) { parent = p }
+        @objc func changed(_ sender: NSPopUpButton) {
+            guard let raw = sender.selectedItem?.representedObject as? String,
+                  let m = ViewMode(rawValue: raw) else { return }
+            parent.mode = m
+        }
+    }
+}
+
+/// Finder's “그룹” pull-down, used here for sorting.
+struct SortMenu: View {
+    @EnvironmentObject var model: BrowserModel
+
     enum SortKey: Hashable { case name, date, size, kind }
+
+    var body: some View {
+        Menu {
+            Picker("정렬 기준", selection: sortKey) {
+                Text("이름").tag(SortKey.name)
+                Text("수정일").tag(SortKey.date)
+                Text("크기").tag(SortKey.size)
+                Text("종류").tag(SortKey.kind)
+            }
+            .pickerStyle(.inline)
+            Divider()
+            Toggle("폴더를 위에 표시", isOn: $model.foldersFirst)
+            Toggle("숨김 파일 보기", isOn: $model.showHidden)
+        } label: {
+            Label("정렬", systemImage: "square.grid.3x1.below.line.grid.1x2")
+        }
+        .help("항목 정렬 방식 변경")
+    }
 
     private var sortKey: Binding<SortKey> {
         Binding {
@@ -124,6 +277,69 @@ struct ContentView: View {
             case .size: model.sortOrder = [KeyPathComparator(\MTPObject.sortSize, order: .reverse)]
             case .kind: model.sortOrder = [KeyPathComparator(\MTPObject.kindName, comparator: .localizedStandard)]
             }
+        }
+    }
+}
+
+/// Device pull-down (sits where Finder shows extension items): Finder drive, reconnect, eject.
+struct DeviceMenu: View {
+    @EnvironmentObject var model: BrowserModel
+    @EnvironmentObject var devices: DeviceManager
+
+    var body: some View {
+        if let entry = model.entry {
+            DeviceMenuContent(entry: entry)
+        } else {
+            Button { devices.scan() } label: {
+                Label("기기 다시 검색", systemImage: "cable.connector")
+            }
+            .help("연결된 기기 다시 검색")
+        }
+    }
+}
+
+private struct DeviceMenuContent: View {
+    @ObservedObject var entry: DeviceEntry
+    @EnvironmentObject var devices: DeviceManager
+
+    var body: some View {
+        Menu {
+            if let p = entry.mountPath {
+                Button("Finder에서 열기") { FinderMount.reveal(p) }
+            } else {
+                Button("Finder에 드라이브로 연결") {
+                    Task { await entry.mountInFinder(); if let p = entry.mountPath { FinderMount.reveal(p) } }
+                }
+            }
+            Divider()
+            Button("다시 연결") { devices.retry(entry) }
+            Button("연결 해제") { devices.eject(entry) }
+            if let info = entry.info {
+                Divider()
+                Text("\(info.manufacturer) \(info.model)")
+                if !info.deviceVersion.isEmpty { Text("버전 \(info.deviceVersion)") }
+            }
+        } label: {
+            Label(entry.name, systemImage: entry.symbolName)
+        }
+        .help("“\(entry.name)”")
+    }
+}
+
+struct TransfersToolbarButton: View {
+    @EnvironmentObject var transfers: TransferManager
+    @State private var shown = false
+
+    var body: some View {
+        Button { shown.toggle() } label: {
+            Label { Text("전송") } icon: { TransfersToolbarIcon() }
+        }
+        .help("전송")
+        .popover(isPresented: $shown, arrowEdge: .bottom) {
+            TransfersView().environmentObject(transfers)
+        }
+        .onChange(of: transfers.active.count) { old, new in
+            if new > old { shown = true }
         }
     }
 }
@@ -145,6 +361,7 @@ struct ActionMenuItems: View {
             if sel.count == 1 {
                 Button("정보 가져오기") { model.infoTarget = sel.first }
                 Button("이름 변경") { model.beginRename() }
+                Button("경로 복사") { model.copyPath(sel[0]) }
             }
             Button("삭제…", role: .destructive) { model.requestDelete() }
         }
@@ -153,9 +370,12 @@ struct ActionMenuItems: View {
     }
 }
 
+// MARK: - Content
+
 struct DetailView: View {
     @EnvironmentObject var model: BrowserModel
-    @EnvironmentObject var devices: DeviceManager
+    @AppStorage("showPathBar") private var showPathBar = false
+    @AppStorage("showStatusBar") private var showStatusBar = false
 
     var body: some View {
         Group {
@@ -172,9 +392,15 @@ struct DetailView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Divider()
-                    PathBar()
-                    StatusBar()
+                    if showPathBar || showStatusBar {
+                        VStack(spacing: 0) {
+                            Divider()
+                            if showPathBar { PathBar() }
+                            if showPathBar && showStatusBar { Divider() }
+                            if showStatusBar { StatusBar() }
+                        }
+                        .background(Color(nsColor: .textBackgroundColor))
+                    }
                 }
             }
         }
@@ -198,10 +424,11 @@ struct DetailView: View {
             case .icons: IconGridView()
             case .list: ListTableView()
             case .columns: ColumnBrowserView()
+            case .gallery: GalleryView()
             }
             if model.isLoading && model.items.isEmpty {
                 ProgressView().controlSize(.regular)
-            } else if !model.isLoading && model.displayedItems.isEmpty && model.viewMode != .columns {
+            } else if !model.isLoading && model.displayedItems.isEmpty && model.viewMode != .columns && model.viewMode != .gallery {
                 Text(model.searchText.isEmpty ? "폴더가 비어 있음" : "검색 결과 없음")
                     .font(.title3)
                     .foregroundStyle(.tertiary)
@@ -226,12 +453,11 @@ struct ErrorBanner: View {
         }
         .padding(12)
         .frame(maxWidth: 560)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
-/// Rename / new folder / delete / error alerts.
+/// Rename / new folder / delete alerts.
 struct BrowserAlerts: ViewModifier {
     @EnvironmentObject var model: BrowserModel
 
@@ -267,67 +493,5 @@ struct BrowserAlerts: ViewModifier {
         let c = model.deleteCandidates
         if c.count == 1 { return "“\(c[0].name)”을(를) 영구적으로 삭제하겠습니까?" }
         return "\(c.count)개 항목을 영구적으로 삭제하겠습니까?"
-    }
-}
-
-/// Opens (or mounts) the device in Finder.
-struct FinderToolbarButton: View {
-    @ObservedObject var entry: DeviceEntry
-
-    var body: some View {
-        Button {
-            if let p = entry.mountPath { FinderMount.reveal(p) }
-            else { Task { await entry.mountInFinder(); if let p = entry.mountPath { FinderMount.reveal(p) } } }
-        } label: {
-            Label("Finder에서 열기", systemImage: "externaldrive.connected.to.line.below")
-        }
-        .help(entry.mountPath == nil ? "Finder에 드라이브로 연결" : "Finder에서 열기")
-    }
-}
-
-/// Finder-style search: a magnifying-glass button that expands into a field when clicked
-/// (⌘F too) and collapses again when it is empty and loses focus or Esc is pressed.
-struct ExpandingSearchField: View {
-    @EnvironmentObject var model: BrowserModel
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        Group {
-            if model.searchExpanded || !model.searchText.isEmpty {
-                HStack(spacing: 5) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("검색", text: $model.searchText)
-                        .textFieldStyle(.plain)
-                        .focused($focused)
-                        .frame(width: 170)
-                        .onExitCommand { collapse(clear: true) }
-                    // Always shown while expanded: clears the search and folds the field back to the icon.
-                    Button { collapse(clear: true) } label: {
-                        Image(systemName: "xmark.circle.fill")
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .help("검색 닫기")
-                }
-                .padding(.horizontal, 8)
-                .onAppear { focused = true }
-                .onChange(of: focused) { _, f in
-                    if !f && model.searchText.isEmpty { collapse(clear: false) }
-                }
-                .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .trailing)))
-            } else {
-                Button { withAnimation(.snappy(duration: 0.2)) { model.searchExpanded = true } } label: {
-                    Label("검색", systemImage: "magnifyingglass")
-                }
-                .help("검색")
-            }
-        }
-        .onChange(of: model.searchExpanded) { _, e in if e { focused = true } }
-    }
-
-    private func collapse(clear: Bool) {
-        if clear { model.searchText = "" }
-        withAnimation(.snappy(duration: 0.2)) { model.searchExpanded = false }
-        focused = false
     }
 }
