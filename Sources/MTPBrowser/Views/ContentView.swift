@@ -301,14 +301,13 @@ struct ExpandingSearchField: View {
                         .focused($focused)
                         .frame(width: 170)
                         .onExitCommand { collapse(clear: true) }
-                    if !model.searchText.isEmpty {
-                        Button { model.searchText = "" } label: {
-                            Image(systemName: "xmark.circle.fill")
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                        .help("검색 지우기")
+                    // Always shown while expanded: clears the search and folds the field back to the icon.
+                    Button { collapse(clear: true) } label: {
+                        Image(systemName: "xmark.circle.fill")
                     }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("검색 닫기")
                 }
                 .padding(.horizontal, 8)
                 .onAppear { focused = true }
