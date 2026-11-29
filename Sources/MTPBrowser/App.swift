@@ -7,6 +7,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Running from `swift run` / a bare executable: make sure we behave like a regular app.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        MainActor.assumeIsolated {
+            _ = DeviceManager.shared
+            BrowserRegistry.shared.newWindow()
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { MainActor.assumeIsolated { BrowserRegistry.shared.ensureWindow() } }
+        return true
     }
 
     /// Unmount the Finder drives *before* quitting, asynchronously: the volumes are served by this
@@ -40,77 +49,50 @@ struct MTPBrowserApp: App {
     @StateObject private var transfers = TransferManager.shared
 
     var body: some Scene {
-        WindowGroup("MTP 브라우저", id: "browser") {
-            BrowserWindow()
-                .environmentObject(devices)
-                .environmentObject(transfers)
-        }
-        .defaultSize(width: 1080, height: 680)
-                .commands { BrowserCommands() }
-
+        // Browser windows are AppKit (Finder-style toolbar); see BrowserWindowController.
         Settings {
             SettingsView()
         }
-    }
-}
-
-/// Owns one BrowserModel per window.
-struct BrowserWindow: View {
-    @StateObject private var model = BrowserModel()
-
-    var body: some View {
-        ContentView()
-            .environmentObject(model)
-            .focusedSceneObject(model)
+        .commands { BrowserCommands() }
     }
 }
 
 struct BrowserCommands: Commands {
-    @FocusedObject var model: BrowserModel?
-    @Environment(\.openWindow) private var openWindow
+    @ObservedObject var registry = BrowserRegistry.shared
     @AppStorage("showPathBar") private var showPathBar = false
     @AppStorage("showStatusBar") private var showStatusBar = false
+    private var model: BrowserModel? { registry.current }
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("새로운 브라우저 윈도우") { openWindow(id: "browser") }
+            Button("새로운 브라우저 윈도우") { registry.newWindow() }
                 .keyboardShortcut("n")
             Button("새로운 폴더") { model?.beginNewFolder() }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
-                .disabled(model?.location == nil)
             Divider()
             Button("열기") { model?.openSelection() }
                 .keyboardShortcut(.downArrow)
-                .disabled(model?.selection.isEmpty ?? true)
             Button("Mac으로 다운로드") { if let m = model { m.download(m.selectedItems) } }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
-                .disabled(model?.selection.isEmpty ?? true)
             Button("다른 위치로 다운로드…") { if let m = model { m.downloadWithPanel(m.selectedItems) } }
-                .disabled(model?.selection.isEmpty ?? true)
             Button("Mac에서 올리기…") { model?.uploadWithPanel() }
                 .keyboardShortcut("u")
-                .disabled(model?.location == nil)
             Divider()
             Button("정보 가져오기") { model?.infoTarget = model?.selectedItems.first }
                 .keyboardShortcut("i")
-                .disabled(model?.selection.count != 1)
             Button("이름 변경") { model?.beginRename() }
-                .disabled(model?.selection.count != 1)
             Button("삭제…") { model?.requestDelete() }
                 .keyboardShortcut(.delete)
-                .disabled(model?.selection.isEmpty ?? true)
         }
 
         CommandGroup(after: .textEditing) {
-            Button("찾기") { model?.searchExpanded = true }
+            Button("찾기") { NotificationCenter.default.post(name: .mtpFocusSearch, object: nil) }
                 .keyboardShortcut("f")
-                .disabled(model?.location == nil)
         }
 
         CommandGroup(after: .pasteboard) {
             Button("전체 선택") { model?.selectAll() }
                 .keyboardShortcut("a")
-                .disabled(model?.location == nil)
         }
 
         CommandGroup(before: .toolbar) {
@@ -131,13 +113,10 @@ struct BrowserCommands: Commands {
         CommandMenu("이동") {
             Button("뒤로") { model?.goBack() }
                 .keyboardShortcut("[")
-                .disabled(!(model?.canGoBack ?? false))
             Button("앞으로") { model?.goForward() }
                 .keyboardShortcut("]")
-                .disabled(!(model?.canGoForward ?? false))
             Button("상위 폴더") { model?.goUp() }
                 .keyboardShortcut(.upArrow)
-                .disabled(!(model?.canGoUp ?? false))
             Divider()
             Button("새로고침") { model?.refresh() }
                 .keyboardShortcut("r")
