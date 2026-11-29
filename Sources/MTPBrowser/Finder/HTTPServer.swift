@@ -197,6 +197,7 @@ final class HTTPConnection: @unchecked Sendable {
                     l[l.index(after: c)...].trimmingCharacters(in: .whitespaces)
             }
             var req = HTTPRequest(method: requestLine[0].uppercased(), rawPath: requestLine[1], headers: headers)
+            MTPLog.log("HTTP ← \(req.method) \(req.rawPath) headers=\(headers.filter { ["content-length","transfer-encoding","depth","expect","connection","range","destination"].contains($0.key) })")
 
             if req.header("expect")?.lowercased() == "100-continue" {
                 _ = await send(Data("HTTP/1.1 100 Continue\r\n\r\n".utf8))

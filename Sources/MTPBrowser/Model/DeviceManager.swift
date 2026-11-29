@@ -93,7 +93,7 @@ final class DeviceEntry: ObservableObject, Identifiable {
             dav = server
             let url = await server.mountURL
             MTPLog.log("finder: WebDAV on port \(port), mounting \(url)")
-            mountPath = await FinderMount.mount(url: url)
+            mountPath = await FinderMount.mount(url: url, name: volumeName)
             MTPLog.log("finder: mounted at \(mountPath ?? "(failed)")")
         } catch {
             MTPLog.log("finder: server failed \(error)")

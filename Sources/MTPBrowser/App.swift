@@ -9,10 +9,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    func applicationWillTerminate(_ notification: Notification) {
-        MainActor.assumeIsolated {
-            for d in DeviceManager.shared.devices { d.forceUnmount() }
+    /// Unmount the Finder drives *before* quitting, asynchronously: the volumes are served by this
+    /// very process, so a blocking unmount on the main thread would wait on itself.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let paths = MainActor.assumeIsolated { DeviceManager.shared.devices.compactMap(\.mountPath) }
+        guard !paths.isEmpty else { return .terminateNow }
+        let group = DispatchGroup()
+        for p in paths {
+            group.enter()
+            FileManager.default.unmountVolume(at: URL(fileURLWithPath: p), options: [.withoutUI]) { _ in group.leave() }
         }
+        DispatchQueue.global().async {
+            _ = group.wait(timeout: .now() + 5)
+            DispatchQueue.main.async { sender.reply(toApplicationShouldTerminate: true) }
+        }
+        return .terminateLater
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
         try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appendingPathComponent("MTPBrowser"))
     }
 
