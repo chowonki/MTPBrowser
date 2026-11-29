@@ -16,6 +16,11 @@ echo "▸ assembling $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/MTPBrowser"
+# SwiftPM stamps the binary with sdk = deployment target (14.0), which makes AppKit fall back to the
+# pre-Tahoe look. Record the real SDK so macOS 26+ applies Liquid Glass (still runs on macOS 14).
+SDKVER=$(xcrun --sdk macosx --show-sdk-version)
+xcrun vtool -set-build-version macos 14.0 "$SDKVER" -replace -output "$APP/Contents/MacOS/MTPBrowser" "$APP/Contents/MacOS/MTPBrowser"
+echo "▸ build version: macOS 14.0, SDK $SDKVER"
 cp Support/Info.plist "$APP/Contents/Info.plist"
 cp Sources/CLibUSB/COPYING.LGPL "$APP/Contents/Resources/libusb-LICENSE.txt"
 
