@@ -74,8 +74,8 @@ struct BrowserColumn: View {
                         }
                         .tag(obj.handle)
                         .onDrag { DragDrop.provider(for: obj, model: model) }
-                        .onDrop(of: obj.isFolder ? DragDrop.acceptedTypes : [], isTargeted: nil) { providers in
-                            DragDrop.handleDrop(providers, into: obj, model: model)
+                        .mtpDropTarget(enabled: obj.isFolder, isTargeted: nil) { urls in
+                            DragDrop.handleDrop(urls, into: obj, model: model)
                         }
                     }
                 }
@@ -103,8 +103,8 @@ struct BrowserColumn: View {
                 Rectangle().strokeBorder(Color.accentColor, lineWidth: 2).allowsHitTesting(false)
             }
         }
-        .onDrop(of: isLast ? DragDrop.acceptedTypes : [], isTargeted: $dropTargeted) { providers in
-            DragDrop.handleDrop(providers, into: nil, model: model)
+        .mtpDropTarget(enabled: isLast, isTargeted: $dropTargeted) { urls in
+            DragDrop.handleDrop(urls, into: nil, model: model)
         }
     }
 

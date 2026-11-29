@@ -80,8 +80,8 @@ struct IconGridView: View {
                     .allowsHitTesting(false)
             }
         }
-        .onDrop(of: DragDrop.acceptedTypes, isTargeted: $dropTargeted) { providers in
-            DragDrop.handleDrop(providers, into: nil, model: model)
+        .mtpDropTarget(isTargeted: $dropTargeted) { urls in
+            DragDrop.handleDrop(urls, into: nil, model: model)
         }
         .contextMenu { BackgroundContextMenu() }
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
@@ -181,9 +181,9 @@ struct IconCell: View {
         .frame(width: width)
         .contentShape(Rectangle())
         .help(object.name)
-        .onDrop(of: object.isFolder ? DragDrop.acceptedTypes : [], isTargeted: $targeted) { providers in
+        .mtpDropTarget(enabled: object.isFolder, isTargeted: $targeted) { urls in
             guard object.isFolder else { return false }
-            return DragDrop.handleDrop(providers, into: object, model: model)
+            return DragDrop.handleDrop(urls, into: object, model: model)
         }
     }
 }

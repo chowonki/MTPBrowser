@@ -59,8 +59,8 @@ struct ListTableView: View {
                     .allowsHitTesting(false)
             }
         }
-        .onDrop(of: DragDrop.acceptedTypes, isTargeted: $dropTargeted) { providers in
-            DragDrop.handleDrop(providers, into: nil, model: model)
+        .mtpDropTarget(isTargeted: $dropTargeted) { urls in
+            DragDrop.handleDrop(urls, into: nil, model: model)
         }
     }
 

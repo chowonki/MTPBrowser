@@ -69,82 +69,45 @@ enum DragDrop {
         return provider
     }
 
-    /// Everything a drop target accepts: Finder files plus our own lazily-provided items.
-    static let acceptedTypes: [UTType] = [.fileURL, .data, .folder]
+    /// Handles dropped file URLs onto `folder` (nil = current folder).
+    /// URLs from our own temp folder are our drag coming back → move on the device; the rest are uploaded.
+    static func handleDrop(_ urls: [URL], into folder: MTPObject?, model: BrowserModel) -> Bool {
+        guard !urls.isEmpty else { return false }
+        let files = urls.map { ((($0 as NSURL).filePathURL) ?? $0).standardizedFileURL }
+        let tempRoot = FileOps.tempRoot.resolvingSymlinksInPath().path
+        let isOurs: (URL) -> Bool = { $0.resolvingSymlinksInPath().path.hasPrefix(tempRoot) }
+        let external = files.filter { !isOurs($0) }
+        let ours = files.filter(isOurs)
+        MTPLog.log("drop: external \(external.map(\.path)) ours \(ours.map(\.lastPathComponent))")
 
-    /// Handles a drop onto `folder` (nil = current folder).
-    /// Anything that yields a real file URL is uploaded; only when nothing does, and one of our
-    /// own drags is in flight, is it treated as a move inside the device.
-    static func handleDrop(_ providers: [NSItemProvider], into folder: MTPObject?, model: BrowserModel) -> Bool {
-        guard !providers.isEmpty else { return false }
-        let drag = activeDrag
-        MTPLog.log("drop: \(providers.count) item(s), types \(providers.map(\.registeredTypeIdentifiers))")
-        Task { @MainActor in
-            var urls: [URL] = []
-            for p in providers {
-                if let u = await loadFileURL(p) { urls.append(u) }
-            }
-            // A file URL pointing into our own temp folder is our drag-out coming back: treat as in-app.
-            let tempRoot = FileOps.tempRoot.standardizedFileURL.path
-            let external = urls.filter { !$0.path.hasPrefix(tempRoot) }
-            if !external.isEmpty {
-                activeDrag = nil
-                MTPLog.log("drop: upload \(external.map(\.path))")
-                model.upload(external, into: folder)
-                return
-            }
-            guard let drag, Date().timeIntervalSince(drag.started) < 600 else {
-                MTPLog.log("drop: nothing usable")
-                return
-            }
+        if !ours.isEmpty, let drag = activeDrag {
+            let names = Set(ours.map(\.lastPathComponent))
+            let payloads = drag.payloads.values.filter { names.contains($0.name) }
             activeDrag = nil
-            let names = Set(providers.compactMap(\.suggestedName))
-            let recent = Date().timeIntervalSince(drag.started) < 60
-            let payloads = drag.payloads.values.filter { names.contains($0.name) || (names.isEmpty && recent) }
-            MTPLog.log("drop: in-app move of \(payloads.map(\.name))")
             if !payloads.isEmpty { model.move(Array(payloads), into: folder) }
+        }
+        if !external.isEmpty {
+            activeDrag = nil
+            model.upload(external, into: folder)
         }
         return true
     }
+}
 
-    /// Reads the dropped file URL and resolves Finder's file-reference form
-    /// (file:///.file/id=…) into a real path, so names and contents are read correctly.
-    private static func loadFileURL(_ p: NSItemProvider) async -> URL? {
-        var raw: URL?
-        for type in [UTType.fileURL.identifier, UTType.url.identifier] where raw == nil {
-            guard p.hasItemConformingToTypeIdentifier(type) else { continue }
-            raw = await withCheckedContinuation { cont in
-                p.loadDataRepresentation(forTypeIdentifier: type) { data, _ in
-                    cont.resume(returning: data.flatMap { URL(dataRepresentation: $0, relativeTo: nil) })
-                }
+extension View {
+    /// Drop target for files from Finder (and our own drags), using the URL-based drop API
+    /// so the app always gets the real file location rather than its contents.
+    @ViewBuilder
+    func mtpDropTarget(enabled: Bool = true, isTargeted: Binding<Bool>? = nil,
+                       perform: @escaping ([URL]) -> Bool) -> some View {
+        if enabled {
+            self.dropDestination(for: URL.self) { urls, _ in
+                perform(urls)
+            } isTargeted: { t in
+                isTargeted?.wrappedValue = t
             }
+        } else {
+            self
         }
-        if raw == nil, p.canLoadObject(ofClass: URL.self) {
-            raw = await withCheckedContinuation { cont in
-                _ = p.loadObject(ofClass: URL.self) { url, _ in cont.resume(returning: url) }
-            }
-        }
-        // Fallback: whatever type SwiftUI handed us, try to read a file path/URL out of it.
-        if raw == nil {
-            for type in p.registeredTypeIdentifiers where raw == nil {
-                let data: Data? = await withCheckedContinuation { cont in
-                    p.loadDataRepresentation(forTypeIdentifier: type) { d, _ in cont.resume(returning: d) }
-                }
-                guard let data else { continue }
-                if let u = URL(dataRepresentation: data, relativeTo: nil), u.isFileURL { raw = u; break }
-                if let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) {
-                    if let paths = plist as? [String], let f = paths.first { raw = URL(fileURLWithPath: f); break }
-                    if let str = plist as? String, let u = URL(string: str), u.isFileURL { raw = u; break }
-                }
-                if let str = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines.union(.controlCharacters)) {
-                    if let u = URL(string: str), u.isFileURL { raw = u; break }
-                    if str.hasPrefix("/") { raw = URL(fileURLWithPath: str); break }
-                }
-                MTPLog.log("drop: type \(type) gave \(data.count) bytes: \(data.prefix(48).map { String(format: "%02x", $0) }.joined())")
-            }
-        }
-        guard let raw, raw.isFileURL else { return nil }
-        let resolved = (raw as NSURL).filePathURL ?? raw
-        return resolved.standardizedFileURL
     }
 }

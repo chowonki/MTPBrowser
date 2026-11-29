@@ -86,12 +86,12 @@ struct DeviceSidebarRows: View {
             StorageRow(storage: storage)
                 .padding(.leading, 14)
                 .tag(SidebarItem.storage(device: entry.id, storage: storage.id))
-                .onDrop(of: DragDrop.acceptedTypes, isTargeted: nil) { providers in
+                .mtpDropTarget(isTargeted: nil) { urls in
                     // Drop on a storage: upload to its root.
                     if model.location?.deviceID != entry.id || model.location?.storageID != storage.id {
                         model.open(device: entry, storage: storage)
                     }
-                    return DragDrop.handleDrop(providers, into: nil, model: model)
+                    return DragDrop.handleDrop(urls, into: nil, model: model)
                 }
         }
     }

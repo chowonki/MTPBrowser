@@ -31,12 +31,12 @@ struct PathBar: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(i == loc.path.count - 1 ? .primary : .secondary)
-                        .onDrop(of: DragDrop.acceptedTypes, isTargeted: nil) { providers in
+                        .mtpDropTarget(isTargeted: nil) { urls in
                             // Dropping on a path segment uploads/moves into that folder.
-                            guard i < loc.path.count - 1 else { return DragDrop.handleDrop(providers, into: nil, model: model) }
+                            guard i < loc.path.count - 1 else { return DragDrop.handleDrop(urls, into: nil, model: model) }
                             let target = MTPObject(handle: f.handle, storageID: loc.storageID, parent: 0,
                                                    name: f.name, format: MTPFormat.association, size: 0)
-                            return DragDrop.handleDrop(providers, into: f.handle == MTPDevice.rootHandle ? nil : target, model: model)
+                            return DragDrop.handleDrop(urls, into: f.handle == MTPDevice.rootHandle ? nil : target, model: model)
                         }
                         if i < loc.path.count - 1 { chevron }
                     }
