@@ -19,6 +19,14 @@ enum DragDrop {
     /// on the pasteboard) so Finder only ever sees the real file promise.
     private static var activeDrag: (payloads: [UInt32: DragPayload], started: Date)?
 
+    /// Handles of an in-app drag that started within the last `maxAge` seconds (and clears it).
+    /// Used to move icons inside the icon view without fetching the files.
+    static func takeRecentDrag(maxAge: TimeInterval = 120) -> Set<UInt32>? {
+        guard let a = activeDrag, Date().timeIntervalSince(a.started) < maxAge else { return nil }
+        activeDrag = nil
+        return Set(a.payloads.keys)
+    }
+
     /// Item provider for dragging an object out of the browser: to Finder it is a lazily
     /// downloaded file; dropped back inside the app it becomes a move.
     static func provider(for obj: MTPObject, model: BrowserModel) -> NSItemProvider {

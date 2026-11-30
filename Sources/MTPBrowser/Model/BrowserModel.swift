@@ -87,6 +87,18 @@ final class BrowserModel: ObservableObject {
     }
     @Published var favorites: [Favorite] = []
 
+    /// Icon view “다음으로 정렬”: free placement, snap-to-grid, or kept sorted by a key.
+    @Published var iconArrangement: IconArrangement {
+        didSet {
+            UserDefaults.standard.set(iconArrangement.rawValue, forKey: "iconArrangement")
+            if let order = iconArrangement.sortOrder { sortOrder = order }
+        }
+    }
+    /// Free icon positions in the current folder, by item name (top-left of the icon cell).
+    @Published var iconPositions: [String: CGPoint] = [:]
+    /// Width of the icon canvas, reported by the icon view (used to lay out and clean up).
+    var iconCanvasWidth: CGFloat = 600
+
     // Sheets / alerts
     @Published var renameTarget: MTPObject?
     @Published var renameText = ""
@@ -119,6 +131,7 @@ final class BrowserModel: ObservableObject {
         viewMode = ViewMode(rawValue: UserDefaults.standard.string(forKey: "viewMode") ?? "") ?? .list
         let s = UserDefaults.standard.double(forKey: "iconSize")
         iconSize = s == 0 ? 64 : s
+        iconArrangement = IconArrangement(rawValue: UserDefaults.standard.string(forKey: "iconArrangement") ?? "") ?? .none
         loadFavorites()
 
         // React to devices appearing / vanishing.
@@ -231,6 +244,7 @@ final class BrowserModel: ObservableObject {
             forwardStack.removeAll()
         }
         location = loc
+        loadIconPositions()
         selection = []
         columnPreview = nil
         searchText = ""

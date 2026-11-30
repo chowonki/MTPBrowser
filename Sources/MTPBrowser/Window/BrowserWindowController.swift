@@ -424,6 +424,16 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         case .size: model.sortOrder = [KeyPathComparator(\MTPObject.sortSize, order: .reverse)]
         case .kind: model.sortOrder = [KeyPathComparator(\MTPObject.kindName, comparator: .localizedStandard)]
         }
+        // In the icon view, sorting from the toolbar keeps the icons sorted (like Finder's 다음으로 정렬).
+        if model.viewMode == .icons {
+            let key: IconArrangement = switch SortKey(rawValue: sender.tag) ?? .name {
+            case .name: .name
+            case .date: .modified
+            case .size: .size
+            case .kind: .kind
+            }
+            model.iconArrangement = key
+        }
     }
     @objc private func toggleFoldersFirst(_ sender: Any?) { model.foldersFirst.toggle() }
     @objc private func toggleHidden(_ sender: Any?) { model.showHidden.toggle() }

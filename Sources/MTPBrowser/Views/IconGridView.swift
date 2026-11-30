@@ -17,6 +17,9 @@ struct IconGridView: View {
     @State private var frames: [UInt32: CGRect] = [:]
     @State private var marquee: CGRect?
     @State private var marqueeBase: Set<UInt32> = []
+    // Free placement: pointer position (canvas coordinates) and where the current drag was grabbed.
+    @State private var hoverPoint: CGPoint = .zero
+    @State private var grabPoint: CGPoint = .zero
 
     private var cellWidth: CGFloat { max(84, model.iconSize + 40) }
 
@@ -24,7 +27,7 @@ struct IconGridView: View {
         let items = model.displayedItems
         GeometryReader { viewport in
             ScrollViewReader { proxy in
-                ScrollView {
+                ScrollView(model.iconArrangement.isFree ? [.vertical, .horizontal] : .vertical) {
                     ZStack(alignment: .topLeading) {
                         // Empty-space hit area: click clears selection, drag draws the marquee.
                         Color.clear
@@ -32,28 +35,19 @@ struct IconGridView: View {
                             .onTapGesture { model.selection = [] }
                             .gesture(marqueeGesture(items: items))
 
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: cellWidth, maximum: cellWidth), spacing: 6)],
-                                  alignment: .center, spacing: 14) {
-                            ForEach(items) { obj in
-                                IconCell(object: obj, iconSize: model.iconSize, width: cellWidth,
-                                         selected: model.selection.contains(obj.handle))
-                                    .background(GeometryReader { g in
-                                        Color.clear.preference(key: ItemFramesKey.self,
-                                                               value: [obj.handle: g.frame(in: .named("iconGrid"))])
-                                    })
-                                    .id(obj.handle)
-                                    .simultaneousGesture(TapGesture(count: 2).onEnded { model.open(obj) })
-                                    .simultaneousGesture(TapGesture().onEnded { select(obj, in: items) })
-                                    .onDrag {
-                                        if !model.selection.contains(obj.handle) { model.selection = [obj.handle] }
-                                        return DragDrop.provider(for: obj, model: model)
-                                    }
-                                    .contextMenu { ItemContextMenu(object: obj) }
+                        if model.iconArrangement.isFree {
+                            freeLayout(items: items, width: viewport.size.width)
+                        } else {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: cellWidth, maximum: cellWidth), spacing: 6)],
+                                      alignment: .center, spacing: 14) {
+                                ForEach(items) { obj in
+                                    cell(obj, items: items)
+                                }
                             }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 16)
+                            .frame(maxWidth: .infinity, alignment: .top)
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 16)
-                        .frame(maxWidth: .infinity, alignment: .top)
 
                         if let r = marquee {
                             Rectangle()
@@ -66,11 +60,17 @@ struct IconGridView: View {
                     }
                     .frame(minHeight: viewport.size.height, alignment: .top)
                     .coordinateSpace(name: "iconGrid")
+                    .onContinuousHover(coordinateSpace: .named("iconGrid")) { phase in
+                        if case .active(let p) = phase { hoverPoint = p }
+                    }
+                    .onDrop(of: [.item], delegate: IconCanvasDrop(model: model, grabPoint: { grabPoint }))
                     .onPreferenceChange(ItemFramesKey.self) { frames = $0 }
                 }
                 .onChange(of: model.selection) { _, sel in
                     if marquee == nil, sel.count == 1, let h = sel.first { proxy.scrollTo(h) }
                 }
+                .onAppear { model.iconCanvasWidth = viewport.size.width }
+                .onChange(of: viewport.size.width) { _, w in model.iconCanvasWidth = w }
             }
         }
         .background(Color(nsColor: .textBackgroundColor))
@@ -80,7 +80,7 @@ struct IconGridView: View {
                     .allowsHitTesting(false)
             }
         }
-        .mtpDropTarget(isTargeted: $dropTargeted) { urls in
+        .mtpDropTarget(enabled: !model.iconArrangement.isFree, isTargeted: $dropTargeted) { urls in
             DragDrop.handleDrop(urls, into: nil, model: model)
         }
         .contextMenu { BackgroundContextMenu() }
@@ -90,6 +90,42 @@ struct IconGridView: View {
         }
         .focusable()
         .focusEffectDisabled()
+    }
+
+    private func cell(_ obj: MTPObject, items: [MTPObject]) -> some View {
+        IconCell(object: obj, iconSize: model.iconSize, width: cellWidth,
+                 selected: model.selection.contains(obj.handle))
+            .background(GeometryReader { g in
+                Color.clear.preference(key: ItemFramesKey.self,
+                                       value: [obj.handle: g.frame(in: .named("iconGrid"))])
+            })
+            .id(obj.handle)
+            .simultaneousGesture(TapGesture(count: 2).onEnded { model.open(obj) })
+            .simultaneousGesture(TapGesture().onEnded { select(obj, in: items) })
+            .onDrag {
+                if !model.selection.contains(obj.handle) { model.selection = [obj.handle] }
+                grabPoint = hoverPoint
+                return DragDrop.provider(for: obj, model: model)
+            }
+            .contextMenu { ItemContextMenu(object: obj) }
+    }
+
+    /// Finder's free icon placement: every icon at its saved spot (or the next free grid cell).
+    private func freeLayout(items: [MTPObject], width: CGFloat) -> some View {
+        let m = IconGridMetrics(iconSize: model.iconSize, width: width)
+        let pos = model.resolvedIconPositions(for: items, metrics: m)
+        let maxX = (pos.values.map(\.x).max() ?? 0) + m.cellWidth + IconGridMetrics.inset.x
+        let maxY = (pos.values.map(\.y).max() ?? 0) + m.cellHeight + IconGridMetrics.inset.y
+        return ZStack(alignment: .topLeading) {
+            ForEach(items) { obj in
+                let p = pos[obj.handle] ?? .zero
+                cell(obj, items: items)
+                    .frame(width: m.cellWidth, height: m.cellHeight, alignment: .top)
+                    .position(x: p.x + m.cellWidth / 2, y: p.y + m.cellHeight / 2)
+            }
+        }
+        .frame(width: max(maxX, width), height: maxY, alignment: .topLeading)
+        .animation(.snappy(duration: 0.25), value: model.iconPositions)
     }
 
     private func marqueeGesture(items: [MTPObject]) -> some Gesture {
@@ -229,5 +265,39 @@ struct FileThumbnail: View {
             guard !Task.isCancelled else { return }
             thumb = await ThumbnailCache.shared.thumbnail(for: object, entry: entry)
         }
+    }
+}
+
+/// Drops on the free-placement canvas: our own icons dragged inside the window are moved
+/// (no file transfer); files from Finder are uploaded into the current folder.
+struct IconCanvasDrop: DropDelegate {
+    let model: BrowserModel
+    let grabPoint: () -> CGPoint
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: info.hasItemsConforming(to: [.fileURL]) ? .copy : .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        if !info.hasItemsConforming(to: [.fileURL]) {
+            guard let handles = DragDrop.takeRecentDrag() else { return false }
+            let start = grabPoint()
+            model.moveIcons(handles, by: CGSize(width: info.location.x - start.x, height: info.location.y - start.y))
+            return true
+        }
+        let providers = info.itemProviders(for: [.fileURL])
+        var urls: [URL] = []
+        let group = DispatchGroup()
+        for p in providers {
+            group.enter()
+            _ = p.loadObject(ofClass: URL.self) { url, _ in
+                if let url { DispatchQueue.main.async { urls.append(url) } }
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) {
+            MainActor.assumeIsolated { _ = DragDrop.handleDrop(urls, into: nil, model: model) }
+        }
+        return true
     }
 }

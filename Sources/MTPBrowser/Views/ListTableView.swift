@@ -145,6 +145,10 @@ struct BackgroundContextMenu: View {
             }
         }
         Toggle("숨김 파일 보기", isOn: $model.showHidden)
+        if model.viewMode == .icons {
+            Divider()
+            IconArrangeMenuItems(model: model)
+        }
         if !(model.location?.isRoot ?? true) {
             Button("현재 폴더를 사이드바에 추가") { model.addFavorite() }
         }
@@ -153,3 +157,28 @@ struct BackgroundContextMenu: View {
     }
 }
 
+
+/// Finder's icon-view arrangement commands (보기 메뉴 and the icon view's background menu).
+struct IconArrangeMenuItems: View {
+    @ObservedObject var model: BrowserModel
+
+    var body: some View {
+        Button("아이콘 정리") { model.cleanUpIcons() }
+            .disabled(model.viewMode != .icons)
+        Button("선택 항목 정리") { model.cleanUpIcons(selectedOnly: true) }
+            .disabled(model.viewMode != .icons || model.selection.isEmpty)
+        Menu("아이콘 정리 방식") {
+            ForEach(IconArrangement.keys) { k in
+                Button(k.title) { model.cleanUpIcons(by: k) }
+            }
+        }
+        .disabled(model.viewMode != .icons)
+        Picker("다음으로 정렬", selection: $model.iconArrangement) {
+            ForEach([IconArrangement.none, .grid]) { a in Text(a.title).tag(a) }
+            Divider()
+            ForEach(IconArrangement.keys) { a in Text(a.title).tag(a) }
+        }
+        .pickerStyle(.menu)
+        .disabled(model.viewMode != .icons)
+    }
+}

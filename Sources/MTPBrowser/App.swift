@@ -97,12 +97,16 @@ struct BrowserCommands: Commands {
 
         CommandGroup(before: .toolbar) {
             ForEach(Array(ViewMode.allCases.enumerated()), id: \.element) { i, mode in
-                Button("\(mode.title)으로 보기") { model?.viewMode = mode }
+                Button(mode.title) { model?.viewMode = mode }
                     .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")))
             }
             Button("훑어보기") { model?.quickLook() }
                 .keyboardShortcut("y")
             Divider()
+            if let model {
+                IconArrangeMenuItems(model: model)
+                Divider()
+            }
             Button(showPathBar ? "경로 막대 가리기" : "경로 막대 보기") { showPathBar.toggle() }
                 .keyboardShortcut("p", modifiers: [.command, .option])
             Button(showStatusBar ? "상태 막대 가리기" : "상태 막대 보기") { showStatusBar.toggle() }
