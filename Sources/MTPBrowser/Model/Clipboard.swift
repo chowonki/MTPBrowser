@@ -159,7 +159,7 @@ extension BrowserModel {
         let pb = NSPasteboard.general
         if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
            !urls.isEmpty {
-            upload(urls, into: nil)
+            upload(urls, into: nil, chime: true)
         }
     }
 
@@ -173,7 +173,7 @@ extension BrowserModel {
         }
         cb.clear()
         NSPasteboard.general.clearContents()
-        move(payloads, into: nil)
+        move(payloads, into: nil, chime: true)
     }
 
     /// Copies device objects into the current folder: on the phone itself when possible
@@ -226,6 +226,7 @@ extension BrowserModel {
                     try await copyThroughMac(o, name: name, from: src, to: e, storage: storageID, parent: dest, item: item)
                 }
                 item.status = .finished
+                NSSound.beep()   // the alert sound chosen in System Settings › Sound
                 item.done = item.total
             } catch is StopTransfer {
                 item.status = .cancelled

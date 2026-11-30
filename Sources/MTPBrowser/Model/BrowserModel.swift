@@ -452,8 +452,8 @@ final class BrowserModel: ObservableObject {
         if panel.runModal() == .OK { upload(panel.urls, into: nil) }
     }
 
-    /// Upload into `folder` (nil = current folder).
-    func upload(_ urls: [URL], into folder: MTPObject?) {
+    /// Upload into `folder` (nil = current folder). `chime`: play the alert sound when done (paste).
+    func upload(_ urls: [URL], into folder: MTPObject?, chime: Bool = false) {
         guard let l = location, let e = entry, !urls.isEmpty else { return }
         if storage?.isReadOnly == true { errorMessage = "읽기 전용 저장소입니다."; return }
         let parent = folder?.handle ?? l.folder.handle
@@ -472,6 +472,7 @@ final class BrowserModel: ObservableObject {
                 try await FileOps.upload(urls, to: e, storage: l.storageID, parent: parent,
                                          existing: existing, item: item, resolver: resolver)
                 item.status = .finished
+                if chime { NSSound.beep() }
                 item.done = item.total
             } catch is StopTransfer {
                 item.status = .cancelled
@@ -559,7 +560,7 @@ final class BrowserModel: ObservableObject {
     }
 
     /// Moves objects (dragged inside the app) into a folder on the same device.
-    func move(_ payload: [DragPayload], into folder: MTPObject?) {
+    func move(_ payload: [DragPayload], into folder: MTPObject?, chime: Bool = false) {
         guard let l = location, let e = entry else { return }
         let parent = folder?.handle ?? l.folder.handle
         // Never "move" into the folder an item is already in (Android drops it from its index),
@@ -568,10 +569,12 @@ final class BrowserModel: ObservableObject {
         guard !movable.isEmpty else { return }
         guard e.device.supportsMove else { errorMessage = "이 기기는 기기 내 이동을 지원하지 않습니다."; return }
         Task {
+            var failed = false
             for p in movable {
                 do { try await e.device.move(p.handle, storage: l.storageID, parent: parent) }
-                catch { errorMessage = "“\(p.name)” 이동 실패: \(error.localizedDescription)" }
+                catch { failed = true; errorMessage = "“\(p.name)” 이동 실패: \(error.localizedDescription)" }
             }
+            if chime && !failed { NSSound.beep() }
             cache = cache.filter { $0.key.deviceID != l.deviceID }
             refresh()
         }
