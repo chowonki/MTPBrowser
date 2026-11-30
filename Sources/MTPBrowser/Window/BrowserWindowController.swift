@@ -138,7 +138,37 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     // MARK: Model → toolbar
 
+    private var keyMonitor: Any?
+
+    /// ⌘C / ⌘V / ⌥⌘V reach the browser even when the SwiftUI list has focus (it would otherwise
+    /// swallow them). While a text field is being edited they are left to it.
+    private func installKeyMonitor() {
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, let w = self.window, event.window === w, w.attachedSheet == nil else { return event }
+            if let tv = w.firstResponder as? NSTextView, tv.isEditable || tv.isFieldEditor { return event }
+            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            // Match the physical key, not the typed character: with a Korean input source ⌘C
+            // arrives as “ㅊ” and ⌘V as “ㅍ”.
+            let key: String? = switch event.keyCode {
+            case 8: "c"    // kVK_ANSI_C
+            case 9: "v"    // kVK_ANSI_V
+            default: nil
+            }
+            guard mods.contains(.command), mods.isDisjoint(with: [.shift, .control]), let key else { return event }
+            switch key {
+            case "c":
+                self.model.copyItems()
+            case "v" where mods.contains(.option):
+                self.model.moveCopiedHere()
+            default:
+                self.model.paste()
+            }
+            return nil
+        }
+    }
+
     private func bind() {
+        installKeyMonitor()
         model.objectWillChange
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
@@ -510,6 +540,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     func windowWillClose(_ notification: Notification) {
         cancellables.removeAll()
+        if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
         BrowserRegistry.shared.closed(self)
     }
 }

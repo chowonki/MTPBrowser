@@ -18,38 +18,63 @@ final class MTPClipboard {
     /// True while the pasteboard still holds what we copied (nothing else was copied since).
     var isCurrent: Bool { !objects.isEmpty && NSPasteboard.general.changeCount == changeCount }
 
-    /// `fileURLs`: the same items on the phone's Finder drive (WebDAV), when it is mounted.
-    /// Finder pastes those like any other files (with its own progress); without them the
-    /// pasteboard gets file promises, which only this app pastes.
-    func copy(_ objs: [MTPObject], from entry: DeviceEntry, fileURLs: [URL]?) {
+    /// Remembers the objects and puts file promises (with our marker) on the pasteboard.
+    /// Finder only pastes real files, so `prepareForFinder` then downloads the items and swaps
+    /// in their local file URLs.
+    func copy(_ objs: [MTPObject], from entry: DeviceEntry) {
         objects = objs
         deviceID = entry.id
+        generation += 1
+        delegates = objs.map { PromiseDelegate(object: $0, entry: entry) }
+        providers = zip(objs, delegates).map { o, d in
+            let type = o.isFolder ? UTType.folder.identifier : o.utType.identifier
+            return MarkedPromiseProvider(fileType: type, delegate: d)
+        }
         let pb = NSPasteboard.general
         pb.clearContents()
-        if let urls = fileURLs, urls.count == objs.count {
-            providers = []; delegates = []
-            let items = urls.enumerated().map { i, u -> NSPasteboardItem in
-                let it = NSPasteboardItem()
-                it.setString(u.absoluteString, forType: .fileURL)
-                if i == 0 {
-                    it.setString(urls.map(\.lastPathComponent).joined(separator: "\n"), forType: .string)
-                    it.setString("1", forType: Self.markerType)
-                }
-                return it
-            }
-            pb.writeObjects(items)
-        } else {
-            delegates = objs.map { PromiseDelegate(object: $0, entry: entry) }
-            providers = zip(objs, delegates).map { o, d in
-                let type = o.isFolder ? UTType.folder.identifier : o.utType.identifier
-                return MarkedPromiseProvider(fileType: type, delegate: d)
-            }
-            pb.writeObjects(providers)
-        }
+        pb.writeObjects(providers)
         changeCount = pb.changeCount
+        prepareForFinder(objs, entry: entry, generation: generation)
+    }
+
+    private var generation = 0
+    private var prepareItem: TransferItem?
+
+    /// Downloads the copied items to a local folder, then (if nothing else was copied meanwhile)
+    /// replaces the pasteboard contents with their file URLs so ⌘V in Finder works.
+    private func prepareForFinder(_ objs: [MTPObject], entry: DeviceEntry, generation gen: Int) {
+        prepareItem?.control.cancel()
+        let title = objs.count == 1 ? "“\(objs[0].name)” 복사 준비" : "\(objs.count)개 항목 복사 준비"
+        let item = TransferItem(kind: .download, title: title)
+        prepareItem = item
+        TransferManager.shared.add(item)
+        Task { @MainActor in
+            do {
+                let (bytes, files) = try await FileOps.measure(objs, entry: entry)
+                item.total = bytes; item.filesTotal = files
+                let folder = FileOps.newTempFolder()
+                let urls = try await FileOps.download(objs, from: entry, into: folder, item: item, resolver: nil)
+                item.status = .finished
+                item.done = item.total
+                item.localURL = urls.first
+                guard gen == generation, isCurrent else {
+                    MTPLog.log("clipboard: something else was copied meanwhile; not replacing")
+                    return
+                }
+                let pb = NSPasteboard.general
+                pb.clearContents()
+                pb.writeObjects(urls as [NSURL])
+                pb.pasteboardItems?.first?.setString("1", forType: Self.markerType)
+                changeCount = pb.changeCount
+                MTPLog.log("clipboard: ready for Finder \(urls.map(\.lastPathComponent))")
+            } catch {
+                item.status = item.control.isCancelled ? .cancelled : .failed(error.localizedDescription)
+            }
+        }
     }
 
     func clear() {
+        prepareItem?.control.cancel()
         objects = []; deviceID = nil; providers = []; delegates = []
         changeCount = -1
     }
@@ -112,20 +137,7 @@ extension BrowserModel {
     func copyItems(_ objs: [MTPObject]? = nil) {
         let list = objs ?? selectedItems
         guard !list.isEmpty, let e = entry else { return }
-        MTPClipboard.shared.copy(list, from: e, fileURLs: finderDriveURLs(for: list, entry: e))
-    }
-
-    /// Where the objects appear on the phone's Finder drive (nil if it isn't mounted or an
-    /// object is not in the current folder).
-    private func finderDriveURLs(for objs: [MTPObject], entry e: DeviceEntry) -> [URL]? {
-        guard let mount = e.mountPath, let l = location,
-              objs.allSatisfy({ $0.parent == l.folder.handle || ($0.parent == 0 && l.isRoot) }) else { return nil }
-        var base = URL(fileURLWithPath: mount, isDirectory: true)
-        if e.storages.count > 1, let s = storage { base.appendPathComponent(s.displayName, isDirectory: true) }
-        for f in l.path.dropFirst() { base.appendPathComponent(f.name, isDirectory: true) }
-        let urls = objs.map { base.appendingPathComponent($0.name, isDirectory: $0.isFolder) }
-        guard urls.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else { return nil }
-        return urls
+        MTPClipboard.shared.copy(list, from: e)
     }
 
     /// Something to paste: our own copy, or files copied in Finder.
