@@ -90,9 +90,24 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut("f")
         }
 
-        CommandGroup(after: .pasteboard) {
-            Button("전체 선택") { model?.selectAll() }
-                .keyboardShortcut("a")
+        // Finder's 편집 menu. While a text field is being edited (search, rename) the commands go to it.
+        CommandGroup(replacing: .pasteboard) {
+            Button("오려두기") { sendToText(#selector(NSText.cut(_:))) }
+                .keyboardShortcut("x")
+            Button("복사하기") {
+                if !sendToText(#selector(NSText.copy(_:))) { model?.copyItems() }
+            }
+            .keyboardShortcut("c")
+            Button("붙여넣기") {
+                if !sendToText(#selector(NSText.paste(_:))) { model?.paste() }
+            }
+            .keyboardShortcut("v")
+            Button("여기로 항목 이동") { model?.moveCopiedHere() }
+                .keyboardShortcut("v", modifiers: [.command, .option])
+            Button("모두 선택") {
+                if !sendToText(#selector(NSText.selectAll(_:))) { model?.selectAll() }
+            }
+            .keyboardShortcut("a")
         }
 
         CommandGroup(before: .toolbar) {
@@ -126,4 +141,12 @@ struct BrowserCommands: Commands {
                 .keyboardShortcut("r")
         }
     }
+}
+
+/// Sends an edit action to the focused text field, if one is being edited. Returns whether it did.
+@MainActor @discardableResult
+private func sendToText(_ action: Selector) -> Bool {
+    guard let w = NSApp.keyWindow, let tv = w.firstResponder as? NSTextView,
+          tv.isFieldEditor || tv.isEditable else { return false }
+    return NSApp.sendAction(action, to: tv, from: nil)
 }

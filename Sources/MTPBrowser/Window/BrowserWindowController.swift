@@ -443,9 +443,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         let sel = model.selectedItems
         add(menu, "새로운 폴더", #selector(newFolder(_:)), enabled: hasLoc)
         add(menu, "Mac에서 올리기…", #selector(upload(_:)), enabled: hasLoc)
+        if model.canPaste { add(menu, "항목 붙여넣기", #selector(pasteItems(_:))) }
         if !sel.isEmpty {
             menu.addItem(.separator())
             add(menu, "열기", #selector(openSel(_:)))
+            add(menu, sel.count == 1 ? "“\(sel[0].name)” 복사하기" : "\(sel.count)개 항목 복사하기", #selector(copySel(_:)))
             add(menu, "다운로드 폴더로 받기", #selector(download(_:)))
             add(menu, "다른 위치로 다운로드…", #selector(downloadTo(_:)))
             menu.addItem(.separator())
@@ -481,6 +483,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     @objc private func newFolder(_ s: Any?) { model.beginNewFolder() }
+    @objc private func copySel(_ s: Any?) { model.copyItems() }
+    @objc private func pasteItems(_ s: Any?) { model.paste() }
     @objc private func upload(_ s: Any?) { model.uploadWithPanel() }
     @objc private func openSel(_ s: Any?) { model.openSelection() }
     @objc private func download(_ s: Any?) { model.download(model.selectedItems) }

@@ -364,6 +364,7 @@ public final class MTPDevice: @unchecked Sendable {
     }
 
     public var supportsMove: Bool { info?.supports(PTPOp.moveObject) ?? false }
+    public var supportsCopy: Bool { info?.supports(PTPOp.copyObject) ?? false }
     public var supportsRename: Bool { info?.supports(PTPOp.setObjectPropValue) ?? false }
 
     public func move(_ handle: UInt32, storage: UInt32, parent: UInt32) async throws {

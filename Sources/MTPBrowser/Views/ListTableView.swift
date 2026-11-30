@@ -103,6 +103,8 @@ struct ItemContextMenu: View {
             }
         }
         Divider()
+        Button(t.count == 1 ? "“\(object.name)” 복사하기" : "\(t.count)개 항목 복사하기") { model.copyItems(t) }
+        Divider()
         Button(t.count == 1 ? "다운로드 폴더로 받기" : "\(t.count)개 항목을 다운로드 폴더로 받기") { model.download(t) }
         Button("다른 위치로 다운로드…") { model.downloadWithPanel(t) }
         if object.isFolder && t.count == 1 {
@@ -138,6 +140,13 @@ struct BackgroundContextMenu: View {
     var body: some View {
         Button("새로운 폴더") { model.beginNewFolder() }
         Button("Mac에서 올리기…") { model.uploadWithPanel() }
+        if model.canPaste {
+            Divider()
+            Button("항목 붙여넣기") { model.paste() }
+            if MTPClipboard.shared.isCurrent, MTPClipboard.shared.deviceID == model.location?.deviceID {
+                Button("여기로 항목 이동") { model.moveCopiedHere() }
+            }
+        }
         Divider()
         Menu("보기") {
             ForEach(ViewMode.allCases) { m in
