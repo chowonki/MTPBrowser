@@ -472,7 +472,7 @@ final class BrowserModel: ObservableObject {
                 try await FileOps.upload(urls, to: e, storage: l.storageID, parent: parent,
                                          existing: existing, item: item, resolver: resolver)
                 item.status = .finished
-                if chime { NSSound.beep() }
+                if chime { PasteSound.play() }
                 item.done = item.total
             } catch is StopTransfer {
                 item.status = .cancelled
@@ -574,7 +574,7 @@ final class BrowserModel: ObservableObject {
                 do { try await e.device.move(p.handle, storage: l.storageID, parent: parent) }
                 catch { failed = true; errorMessage = "“\(p.name)” 이동 실패: \(error.localizedDescription)" }
             }
-            if chime && !failed { NSSound.beep() }
+            if chime && !failed { PasteSound.play() }
             cache = cache.filter { $0.key.deviceID != l.deviceID }
             refresh()
         }

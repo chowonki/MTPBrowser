@@ -226,7 +226,7 @@ extension BrowserModel {
                     try await copyThroughMac(o, name: name, from: src, to: e, storage: storageID, parent: dest, item: item)
                 }
                 item.status = .finished
-                NSSound.beep()   // the alert sound chosen in System Settings › Sound
+                PasteSound.play()
                 item.done = item.total
             } catch is StopTransfer {
                 item.status = .cancelled
@@ -285,5 +285,22 @@ extension BrowserModel {
         var n = 1
         while existing.contains(make(n).lowercased()) { n += 1 }
         return make(n)
+    }
+}
+
+/// The “퉁” Finder-style sound played when a paste or move onto the phone finishes.
+@MainActor
+enum PasteSound {
+    private static let sound: NSSound? = NSSound(
+        contentsOfFile: "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Volume Mount.aif",
+        byReference: true)
+
+    static func play() {
+        if let s = sound {
+            s.stop()
+            s.play()
+        } else {
+            NSSound.beep()
+        }
     }
 }
