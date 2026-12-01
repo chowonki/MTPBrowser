@@ -35,6 +35,10 @@ done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$ICONSET"
 
+# Everything in the bundle must be world-readable: installed by the pkg as root, an unreadable
+# Info.plist makes macOS report the app as damaged.
+chmod -R u=rwX,go=rX "$APP"
+
 echo "▸ codesign (ad-hoc)"
 codesign --force --deep --sign - "$APP"
 
