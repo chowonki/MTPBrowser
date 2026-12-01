@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <!-- Linux/macOS CI에서도 빌드 확인이 되도록 -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RootNamespace>MtpExplorer</RootNamespace>
+    <AssemblyName>MTPExplorer</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
+    <Product>MTP 탐색기</Product>
+    <Description>Windows 11 파일 탐색기 스타일의 Android(MTP/PTP) 파일 탐색기</Description>
+    <Copyright>MTP Browser</Copyright>
+    <SatelliteResourceLanguages>ko</SatelliteResourceLanguages>
+    <!-- WPF Fluent 테마(ThemeMode)는 아직 실험 API로 표시됨 -->
+    <NoWarn>$(NoWarn);WPF0001;SYSLIB1054;CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MediaDevices" Version="2.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
+
+</Project>

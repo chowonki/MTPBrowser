@@ -12,3 +12,9 @@ git-push.command
 .push-cancelled
 release.log
 dmg-help.log
+
+# Windows (.NET)
+windows/**/bin/
+windows/**/obj/
+windows/publish/
+*.user
