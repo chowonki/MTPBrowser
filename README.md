@@ -3,6 +3,8 @@
 Android 휴대폰·카메라(MTP/PTP)의 파일을 **macOS 최신 Finder처럼** 탐색하는 네이티브 SwiftUI 앱입니다.
 macOS 27 Finder와 같은 생김새(떠 있는 사이드바, 유리 캡슐 툴바, 동그란 검색 버튼)이며 macOS 26 이상에서 실행됩니다.
 
+> **Windows 11용**은 [`windows/`](windows/README.md) 폴더에 있습니다 — Windows 11 파일 탐색기 모양(탭, 브레드크럼 주소 표시줄, 명령 모음, Mica)의 MTP 탐색기.
+
 ## 기능
 
 - 사이드바: 연결된 기기 › 저장소(내장 메모리·SD 카드, 사용량 막대), 꺼내기 버튼, 즐겨찾기 폴더
@@ -34,6 +36,7 @@ Xcode 16 이상(권장 Xcode 26)이 설치된 Mac에서:
 | `Sources/MTPKit` | USB 전송, PTP/MTP 트랜잭션 엔진, 기기 API (async) |
 | `Sources/MTPBrowser` | SwiftUI 앱 (모델 + Finder 스타일 화면) |
 | `Support` | Info.plist, 앱 아이콘 원본 |
+| `windows/MtpExplorer` | Windows 11 탐색기 스타일 버전 (WPF/.NET 10) |
 
 ## 연결 안 될 때
 
