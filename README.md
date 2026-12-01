@@ -40,3 +40,12 @@ Xcode 16 이상(권장 Xcode 26)이 설치된 Mac에서:
 1. 휴대폰 알림 → USB 사용 용도를 **파일 전송**으로
 2. 휴대폰 잠금 해제 → ‘휴대전화 데이터 액세스 허용’ → **허용**
 3. 사진·이미지 캡처·Android File Transfer·OpenMTP 앱 종료
+
+
+## Windows 버전 (MTP 탐색기)
+
+`Windows/` 폴더는 Windows 11 파일 탐색기 스타일의 MTP 탐색기입니다 (WinUI 3 + Windows 내장 MTP 드라이버(WPD), 별도 드라이버 설치 불필요).
+
+- 빌드: .NET SDK 8 이상이 설치된 Windows에서 `Windows\build.cmd` 실행 → `Windows\publish\MTPBrowser.exe`
+- 기능: 탐색 창·주소 표시줄·검색, 자세히/아이콘 보기(사진 썸네일), 정렬, 새 폴더·이름 바꾸기·삭제·속성,
+  잘라내기/복사/붙여넣기(파일 탐색기와 서로 복사), 파일 탐색기와 끌어다 놓기, Windows 11 스타일 복사 진행 창

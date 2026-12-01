@@ -12,3 +12,8 @@ git-push.command
 .push-cancelled
 release.log
 dmg-help.log
+Windows/bin/
+Windows/obj/
+Windows/publish/
+Windows/build.log
+Windows/debug.log
