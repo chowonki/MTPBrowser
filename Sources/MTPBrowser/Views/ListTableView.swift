@@ -96,6 +96,9 @@ struct ItemContextMenu: View {
         Button("열기") {
             if t.count == 1 { model.open(t[0]) } else { for o in t where !o.isFolder { model.open(o) } }
         }
+        if t.count == 1 && object.isFolder {
+            Button("새로운 탭에서 열기") { BrowserRegistry.shared.openInNewTab(object, from: model) }
+        }
         if t.count == 1 && !object.isFolder {
             Button("훑어보기") {
                 model.selection = [object.handle]

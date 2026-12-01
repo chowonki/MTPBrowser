@@ -15,11 +15,32 @@ final class BrowserRegistry: ObservableObject {
         controllers.first { $0.window?.isKeyWindow == true } ?? controllers.last
     }
 
-    func newWindow() {
+    func newWindow() { open(at: nil, tabOf: nil) }
+
+    /// ⌘T / the tab bar's “+”: a new tab at the top of the current phone storage (Finder opens
+    /// its default location there).
+    func newTab(from host: BrowserWindowController? = nil) {
+        guard let host = host ?? currentController else { newWindow(); return }
+        open(at: host.model.location.map { $0.truncated(to: 0) }, tabOf: host)
+    }
+
+    /// 새로운 탭에서 열기: `folder` (in `model`'s current folder) in a new tab next to its window.
+    func openInNewTab(_ folder: MTPObject, from model: BrowserModel) {
+        guard folder.isFolder, let loc = model.location else { return }
+        open(at: loc.appending(folder), tabOf: controllers.first { $0.model === model })
+    }
+
+    private func open(at loc: Location?, tabOf host: BrowserWindowController?) {
         let c = BrowserWindowController()
         controllers.append(c)
-        c.showWindow(nil)
-        c.window?.makeKeyAndOrderFront(nil)
+        if let loc { c.model.go(to: loc, recordHistory: false) }
+        if let host, let hw = host.window, let w = c.window {
+            hw.addTabbedWindow(w, ordered: .above)
+            w.makeKeyAndOrderFront(nil)
+        } else {
+            c.showWindow(nil)
+            c.window?.makeKeyAndOrderFront(nil)
+        }
         current = c.model
     }
 
@@ -92,6 +113,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         window.minSize = NSSize(width: 560, height: 340)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .automatic
+        window.tabbingIdentifier = "MTPBrowserWindow"
         super.init(window: window)
         window.delegate = self
 
@@ -152,10 +174,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
             let key: String? = switch event.keyCode {
             case 8: "c"    // kVK_ANSI_C
             case 9: "v"    // kVK_ANSI_V
+            case 17: "t"   // kVK_ANSI_T (⌘T new tab; “ㅅ” with a Korean input source)
             default: nil
             }
             guard mods.contains(.command), mods.isDisjoint(with: [.shift, .control]), let key else { return event }
             switch key {
+            case "t":
+                guard !mods.contains(.option) else { return event }
+                BrowserRegistry.shared.newTab(from: self)
             case "c":
                 self.model.copyItems()
             case "v" where mods.contains(.option):
@@ -474,6 +500,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         if !sel.isEmpty {
             menu.addItem(.separator())
             add(menu, "열기", #selector(openSel(_:)))
+            if sel.count == 1, sel[0].isFolder { add(menu, "새로운 탭에서 열기", #selector(openInTab(_:))) }
             add(menu, sel.count == 1 ? "“\(sel[0].name)” 복사하기" : "\(sel.count)개 항목 복사하기", #selector(copySel(_:)))
             add(menu, "다운로드 폴더로 받기", #selector(download(_:)))
             add(menu, "다른 위치로 다운로드…", #selector(downloadTo(_:)))
@@ -514,6 +541,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
     @objc private func pasteItems(_ s: Any?) { model.paste() }
     @objc private func upload(_ s: Any?) { model.uploadWithPanel() }
     @objc private func openSel(_ s: Any?) { model.openSelection() }
+    @objc private func openInTab(_ s: Any?) {
+        if let f = model.selectedItems.first { BrowserRegistry.shared.openInNewTab(f, from: model) }
+    }
     @objc private func download(_ s: Any?) { model.download(model.selectedItems) }
     @objc private func downloadTo(_ s: Any?) { model.downloadWithPanel(model.selectedItems) }
     @objc private func info(_ s: Any?) { model.infoTarget = model.selectedItems.first }
@@ -529,6 +559,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         guard let e = model.entry else { return }
         if let p = e.mountPath { FinderMount.reveal(p); return }
         Task { await e.mountInFinder(); if let p = e.mountPath { FinderMount.reveal(p) } }
+    }
+
+    // MARK: Tabs
+
+    /// The tab bar's “+” button (and ⌘T via the responder chain).
+    @IBAction override func newWindowForTab(_ sender: Any?) {
+        BrowserRegistry.shared.newTab(from: self)
     }
 
     // MARK: NSWindowDelegate

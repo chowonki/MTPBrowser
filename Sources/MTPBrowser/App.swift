@@ -68,6 +68,8 @@ struct BrowserCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("새로운 브라우저 윈도우") { registry.newWindow() }
                 .keyboardShortcut("n")
+            Button("새로운 탭") { registry.newTab() }
+                .keyboardShortcut("t")
             Button("새로운 폴더") { model?.beginNewFolder() }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
             Divider()
