@@ -34,11 +34,22 @@ final class MTPClipboard {
         pb.clearContents()
         pb.writeObjects(providers)
         changeCount = pb.changeCount
-        // Don't fetch anything yet: pasting inside the app copies on the phone. Only when the user
-        // switches to another app (Finder) are the items downloaded for a Finder paste.
+        // Pasting inside the app copies on the phone and needs nothing from the Mac. For a Finder
+        // paste the items must be downloaded first: small selections are fetched right away (so ⌘V
+        // in Finder works by the time you get there), big ones only once you switch to another app.
         pendingPrepare = (objs, entry, generation)
         observeDeactivation()
+        let gen = generation
+        Task { @MainActor in
+            guard let (bytes, _) = try? await FileOps.measure(objs, entry: entry) else { return }
+            guard bytes <= Self.eagerPrepareLimit, let p = pendingPrepare, p.generation == gen, isCurrent else { return }
+            pendingPrepare = nil
+            prepareForFinder(p.objs, entry: p.entry, generation: gen, showInWindow: !NSApp.isActive)
+        }
     }
+
+    /// Selections up to this size are downloaded for Finder as soon as they are copied.
+    private static let eagerPrepareLimit: UInt64 = 256 << 20
 
     private var pendingPrepare: (objs: [MTPObject], entry: DeviceEntry, generation: Int)?
     private var deactivationObserver: NSObjectProtocol?
@@ -53,7 +64,7 @@ final class MTPClipboard {
                 guard let p = cb.pendingPrepare else { return }
                 cb.pendingPrepare = nil
                 guard p.generation == cb.generation, cb.isCurrent else { return }
-                cb.prepareForFinder(p.objs, entry: p.entry, generation: p.generation)
+                cb.prepareForFinder(p.objs, entry: p.entry, generation: p.generation, showInWindow: true)
             }
         }
     }
@@ -63,12 +74,13 @@ final class MTPClipboard {
 
     /// Downloads the copied items to a local folder, then (if nothing else was copied meanwhile)
     /// replaces the pasteboard contents with their file URLs so ⌘V in Finder works.
-    private func prepareForFinder(_ objs: [MTPObject], entry: DeviceEntry, generation gen: Int) {
+    private func prepareForFinder(_ objs: [MTPObject], entry: DeviceEntry, generation gen: Int, showInWindow: Bool) {
         prepareItem?.control.cancel()
         let title = objs.count == 1 ? "“\(objs[0].name)” 복사 준비" : "\(objs.count)개 항목 복사 준비"
         let item = TransferItem(kind: .download, title: title)
         item.subject = objs.count == 1 ? objs[0].name : nil
         item.destination = "Mac"   // shown while the user waits to paste in Finder
+        item.showsInCopyWindow = showInWindow
         prepareItem = item
         TransferManager.shared.add(item)
         Task { @MainActor in
