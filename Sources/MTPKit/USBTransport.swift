@@ -230,6 +230,33 @@ final class USBTransport {
         _ = libusb_clear_halt(h, candidate.epOut)
     }
 
+    /// Un-wedges a phone whose MTP responder stopped accepting commands (a previous session was
+    /// cut off mid-transaction, or the phone was still starting MTP): PTP class “Device Reset”
+    /// request, clear both endpoint halts, and drain anything left on the IN pipe.
+    func recover() {
+        guard let h = handle else { return }
+        let r = libusb_control_transfer(h, 0x21, 0x66, 0, UInt16(candidate.interfaceNumber), nil, 0, 2000)
+        _ = libusb_clear_halt(h, candidate.epOut)
+        _ = libusb_clear_halt(h, candidate.epIn)
+        var buf = [UInt8](repeating: 0, count: 16 * 1024)
+        var drained = 0
+        for _ in 0..<16 {
+            var done: Int32 = 0
+            let rr = libusb_bulk_transfer(h, candidate.epIn, &buf, Int32(buf.count), &done, 150)
+            if rr != 0 || done == 0 { break }
+            drained += Int(done)
+        }
+        MTPLog.log("recover: device reset → \(r), drained \(drained) bytes")
+    }
+
+    /// Heavier recovery: USB port reset, then close (the caller re-opens and re-claims).
+    func resetAndClose() {
+        guard let h = handle else { return }
+        let r = libusb_reset_device(h)
+        MTPLog.log("recover: usb reset → \(r)")
+        close()
+    }
+
     func close() {
         guard let h = handle else { return }
         _ = libusb_release_interface(h, candidate.interfaceNumber)

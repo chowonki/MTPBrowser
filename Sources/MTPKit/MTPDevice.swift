@@ -112,11 +112,32 @@ public final class MTPDevice: @unchecked Sendable {
         try await run { [self] in
             try transport.open()
             MTPLog.log("opened \(candidate.displayName) ep in=\(candidate.epIn) out=\(candidate.epOut) mps=\(candidate.maxPacketSize)")
-            let info = try _getDeviceInfo()
-            MTPLog.log("device info: \(info.manufacturer) \(info.model) ops=\(info.operations.count)")
-            self.info = info
-            try _openSession()
-            return info
+            // The first command can time out when the phone's MTP responder is stuck in a transaction
+            // another program left open (typically macOS' camera daemon, killed above while it was
+            // talking to the phone). A USB port reset + re-open clears it; the softer PTP reset is
+            // only a fallback (in testing the stuck phone ignored it).
+            var attempt = 0
+            while true {
+                do {
+                    let info = try _getDeviceInfo()
+                    MTPLog.log("device info: \(info.manufacturer) \(info.model) ops=\(info.operations.count)")
+                    self.info = info
+                    try _openSession()
+                    return info
+                } catch let e as USBError where !e.isDisconnected && attempt < 3 {
+                    attempt += 1
+                    MTPLog.log("connect attempt \(attempt) failed: \(e.localizedDescription)")
+                    sessionOpen = false
+                    if attempt == 2 {
+                        transport.recover()
+                        Thread.sleep(forTimeInterval: 0.5)
+                    } else {
+                        transport.resetAndClose()
+                        Thread.sleep(forTimeInterval: 1.5)
+                        try transport.open()
+                    }
+                }
+            }
         }
     }
 
