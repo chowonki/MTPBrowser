@@ -34,7 +34,28 @@ final class MTPClipboard {
         pb.clearContents()
         pb.writeObjects(providers)
         changeCount = pb.changeCount
-        prepareForFinder(objs, entry: entry, generation: generation)
+        // Don't fetch anything yet: pasting inside the app copies on the phone. Only when the user
+        // switches to another app (Finder) are the items downloaded for a Finder paste.
+        pendingPrepare = (objs, entry, generation)
+        observeDeactivation()
+    }
+
+    private var pendingPrepare: (objs: [MTPObject], entry: DeviceEntry, generation: Int)?
+    private var deactivationObserver: NSObjectProtocol?
+
+    private func observeDeactivation() {
+        guard deactivationObserver == nil else { return }
+        deactivationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                let cb = MTPClipboard.shared
+                guard let p = cb.pendingPrepare else { return }
+                cb.pendingPrepare = nil
+                guard p.generation == cb.generation, cb.isCurrent else { return }
+                cb.prepareForFinder(p.objs, entry: p.entry, generation: p.generation)
+            }
+        }
     }
 
     private var generation = 0
@@ -46,7 +67,8 @@ final class MTPClipboard {
         prepareItem?.control.cancel()
         let title = objs.count == 1 ? "“\(objs[0].name)” 복사 준비" : "\(objs.count)개 항목 복사 준비"
         let item = TransferItem(kind: .download, title: title)
-        item.showsInCopyWindow = false
+        item.subject = objs.count == 1 ? objs[0].name : nil
+        item.destination = "Mac"   // shown while the user waits to paste in Finder
         prepareItem = item
         TransferManager.shared.add(item)
         Task { @MainActor in
@@ -76,6 +98,7 @@ final class MTPClipboard {
 
     func clear() {
         prepareItem?.control.cancel()
+        pendingPrepare = nil
         objects = []; deviceID = nil; providers = []; delegates = []
         changeCount = -1
     }
@@ -190,6 +213,7 @@ extension BrowserModel {
         let onDevice = sameDevice && e.device.supportsCopy
         let title = objs.count == 1 ? "“\(objs[0].name)” 복사" : "\(objs.count)개 항목 복사"
         let item = TransferItem(kind: .upload, title: title)
+        item.onDevice = onDevice
         item.subject = objs.count == 1 ? objs[0].name : nil
         item.destination = self.title
         transfers.add(item)

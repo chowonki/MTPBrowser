@@ -129,7 +129,7 @@ struct CopyProgressRow: View {
                     .font(.system(size: 13))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                if item.total > 0 {
+                if item.total > 0 && !item.onDevice {
                     ProgressView(value: item.fraction)
                         .progressViewStyle(.linear)
                 } else {
@@ -168,6 +168,12 @@ struct CopyProgressRow: View {
     }
 
     private var detail: String {
+        if item.onDevice {
+            var s = "휴대폰에서 복사 중"
+            if item.filesTotal > 0 { s += " (\(min(item.filesDone + 1, item.filesTotal))/\(item.filesTotal))" }
+            if !item.currentFile.isEmpty { s += " — \(item.currentFile)" }
+            return s
+        }
         guard item.total > 0 else { return "복사 준비 중…" }
         var s = "\(Formatters.size(item.total)) 중 \(Formatters.size(item.done))"
         if isMany { s += " (\(min(item.filesDone + 1, item.filesTotal))/\(item.filesTotal))" }

@@ -23,6 +23,8 @@ final class TransferItem: ObservableObject, Identifiable {
     var subject: String?
     var destination: String = ""
     var showsInCopyWindow = true
+    /// Copying on the phone itself: MTP reports no byte progress, so show a moving bar + file count.
+    @Published var onDevice = false
     /// Local result (for "Finder에서 보기").
     var localURL: URL?
     let started = Date()

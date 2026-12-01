@@ -120,7 +120,7 @@ public final class MTPDevice: @unchecked Sendable {
             while true {
                 do {
                     let info = try _getDeviceInfo()
-                    MTPLog.log("device info: \(info.manufacturer) \(info.model) ops=\(info.operations.count)")
+                    MTPLog.log("device info: \(info.manufacturer) \(info.model) ops=\(info.operations.count) copy=\(info.supports(PTPOp.copyObject)) move=\(info.supports(PTPOp.moveObject)) ops=\(info.operations.sorted().map { String(format: "%04X", $0) }.joined(separator: ","))")
                     self.info = info
                     try _openSession()
                     return info
