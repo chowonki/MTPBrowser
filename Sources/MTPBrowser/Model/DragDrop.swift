@@ -58,6 +58,7 @@ enum DragDrop {
                 MTPLog.log("drag-out: providing \(obj.name) (\(obj.size) bytes)")
                 let folder = FileOps.newTempFolder()
                 let item = TransferItem(kind: .download, title: obj.name)
+                item.subject = obj.name
                 TransferManager.shared.add(item)
                 do {
                     let (bytes, files) = try await FileOps.measure([obj], entry: entry)

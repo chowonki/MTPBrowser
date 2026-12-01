@@ -182,8 +182,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
             .sink { [weak self] _ in DispatchQueue.main.async { self?.refresh() } }
             .store(in: &cancellables)
 
-        // The transfers button appears only while there are transfers; the popover opens on a new one.
-        var lastActive = 0
+        // The transfers button appears only while there are transfers (progress itself shows in the copy window).
         TransferManager.shared.objectWillChange
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
@@ -193,8 +192,6 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
                     self.setTransfersVisible(!tm.items.isEmpty)
                     let n = tm.active.count
                     self.transfersItem?.image = symbol(n > 0 ? "arrow.up.arrow.down.circle.fill" : "arrow.up.arrow.down.circle", "전송")
-                    if n > lastActive, self.window?.isKeyWindow == true { self.showTransfers() }
-                    lastActive = n
                 }
             }
             .store(in: &cancellables)

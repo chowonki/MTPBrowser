@@ -361,6 +361,7 @@ final class BrowserModel: ObservableObject {
         let url = folder.appendingPathComponent(obj.name)
         let item = TransferItem(kind: .download, title: obj.name)
         item.total = obj.size; item.filesTotal = 1
+        item.showsInCopyWindow = false
         if obj.size > 8 << 20 { transfers.add(item) } else { item.control.onProgress = nil }
         do {
             try await e.device.download(obj.handle, size: obj.size, to: url, control: item.control)
@@ -410,6 +411,8 @@ final class BrowserModel: ObservableObject {
         let dest = folder ?? AppSettings.downloadFolder
         let title = objs.count == 1 ? objs[0].name : "\(objs.count)개 항목"
         let item = TransferItem(kind: .download, title: title)
+        item.subject = objs.count == 1 ? objs[0].name : nil
+        item.destination = FileManager.default.displayName(atPath: dest.path)
         transfers.add(item)
         let resolver = ConflictResolver()
         Task {
@@ -460,6 +463,8 @@ final class BrowserModel: ObservableObject {
         let key = FolderKey(deviceID: l.deviceID, storageID: l.storageID, handle: parent)
         let title = urls.count == 1 ? urls[0].lastPathComponent : "\(urls.count)개 항목"
         let item = TransferItem(kind: .upload, title: title)
+        item.subject = urls.count == 1 ? urls[0].lastPathComponent : nil
+        item.destination = folder?.name ?? self.title
         let (bytes, files) = FileOps.localMeasure(urls)
         item.total = bytes; item.filesTotal = files
         transfers.add(item)

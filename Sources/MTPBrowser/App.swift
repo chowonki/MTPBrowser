@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         MainActor.assumeIsolated {
             _ = DeviceManager.shared
+            CopyProgressController.shared.start()
             BrowserRegistry.shared.newWindow()
         }
     }

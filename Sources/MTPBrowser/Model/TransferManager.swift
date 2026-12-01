@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import MTPKit
+import Combine
 
 @MainActor
 final class TransferItem: ObservableObject, Identifiable {
@@ -17,6 +18,11 @@ final class TransferItem: ObservableObject, Identifiable {
     @Published var currentFile: String = ""
     @Published var filesDone = 0
     @Published var filesTotal = 0
+    /// For the copy window: the copied item's plain name (empty = several items),
+    /// the destination folder's display name, and whether the window should show it at all.
+    var subject: String?
+    var destination: String = ""
+    var showsInCopyWindow = true
     /// Local result (for "Finder에서 보기").
     var localURL: URL?
     let started = Date()
@@ -62,8 +68,10 @@ final class TransferManager: ObservableObject {
     static let shared = TransferManager()
 
     @Published private(set) var items: [TransferItem] = []
+    private var statusSubs = Set<AnyCancellable>()
 
     var active: [TransferItem] { items.filter(\.isActive) }
+    var copyWindowItems: [TransferItem] { items.filter { $0.isActive && $0.showsInCopyWindow }.reversed() }
     var overallFraction: Double {
         let a = active
         let total = a.reduce(UInt64(0)) { $0 + $1.total }
@@ -74,6 +82,12 @@ final class TransferManager: ObservableObject {
     func add(_ item: TransferItem) {
         items.insert(item, at: 0)
         if items.count > 50 { items.removeLast(items.count - 50) }
+        // Re-publish status changes so lists of active transfers (copy window, toolbar) update.
+        item.$status
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &statusSubs)
         // Wire byte progress (called on the USB queue) back to the main actor.
         item.control.onProgress = { [weak item] done, _ in
             Task { @MainActor in

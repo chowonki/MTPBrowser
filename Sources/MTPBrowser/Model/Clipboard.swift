@@ -46,6 +46,7 @@ final class MTPClipboard {
         prepareItem?.control.cancel()
         let title = objs.count == 1 ? "“\(objs[0].name)” 복사 준비" : "\(objs.count)개 항목 복사 준비"
         let item = TransferItem(kind: .download, title: title)
+        item.showsInCopyWindow = false
         prepareItem = item
         TransferManager.shared.add(item)
         Task { @MainActor in
@@ -110,6 +111,8 @@ private final class PromiseDelegate: NSObject, NSFilePromiseProviderDelegate {
         let obj = object, entry = entry
         Task { @MainActor in
             let item = TransferItem(kind: .download, title: obj.name)
+            item.subject = obj.name
+            item.destination = FileManager.default.displayName(atPath: url.deletingLastPathComponent().path)
             TransferManager.shared.add(item)
             do {
                 let (bytes, files) = try await FileOps.measure([obj], entry: entry)
@@ -187,6 +190,8 @@ extension BrowserModel {
         let onDevice = sameDevice && e.device.supportsCopy
         let title = objs.count == 1 ? "“\(objs[0].name)” 복사" : "\(objs.count)개 항목 복사"
         let item = TransferItem(kind: .upload, title: title)
+        item.subject = objs.count == 1 ? objs[0].name : nil
+        item.destination = self.title
         transfers.add(item)
         let resolver = ConflictResolver()
         Task {
