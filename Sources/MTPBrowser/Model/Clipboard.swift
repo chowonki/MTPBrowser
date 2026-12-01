@@ -7,7 +7,7 @@ import MTPKit
 @MainActor
 final class MTPClipboard {
     static let shared = MTPClipboard()
-    static let markerType = NSPasteboard.PasteboardType("com.chowonki.mtpbrowser.items")
+    nonisolated static let markerType = NSPasteboard.PasteboardType("com.chowonki.mtpbrowser.items")
 
     private(set) var objects: [MTPObject] = []
     private(set) var deviceID: String?

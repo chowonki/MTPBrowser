@@ -73,16 +73,16 @@ final class HTTPServer: @unchecked Sendable {
     /// Starts listening; returns the bound port.
     func start() async throws -> UInt16 {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<UInt16, Error>) in
-            var resumed = false
+            let once = OnceFlag()
             listener.stateUpdateHandler = { [weak self] state in
-                guard let self, !resumed else { return }
+                guard let self else { return }
                 switch state {
                 case .ready:
-                    resumed = true
+                    guard once.claim() else { return }
                     self.port = self.listener.port?.rawValue ?? 0
                     cont.resume(returning: self.port)
                 case .failed(let e):
-                    resumed = true
+                    guard once.claim() else { return }
                     cont.resume(throwing: e)
                 default: break
                 }
@@ -297,5 +297,17 @@ final class HTTPConnection: @unchecked Sendable {
             }
             return true
         }
+    }
+}
+
+/// Thread-safe "only the first caller wins" flag.
+final class OnceFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+    func claim() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if done { return false }
+        done = true
+        return true
     }
 }

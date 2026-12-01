@@ -126,8 +126,8 @@ final class BrowserModel: ObservableObject {
     }
     var confirmDelete: Bool { UserDefaults.standard.object(forKey: "confirmDelete") as? Bool ?? true }
 
-    init(devices: DeviceManager = .shared) {
-        self.devices = devices
+    init(devices: DeviceManager? = nil) {
+        self.devices = devices ?? .shared
         viewMode = ViewMode(rawValue: UserDefaults.standard.string(forKey: "viewMode") ?? "") ?? .list
         let s = UserDefaults.standard.double(forKey: "iconSize")
         iconSize = s == 0 ? 64 : s
@@ -135,7 +135,7 @@ final class BrowserModel: ObservableObject {
         loadFavorites()
 
         // React to devices appearing / vanishing.
-        devices.$devices
+        self.devices.$devices
             .receive(on: RunLoop.main)
             .sink { [weak self] list in self?.devicesChanged(list) }
             .store(in: &cancellables)

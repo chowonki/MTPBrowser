@@ -8,6 +8,7 @@ APP_NAME="MTP Browser"
 OUT=build
 APP="$OUT/$APP_NAME.app"
 
+if [ -f .clean-next ]; then rm -f .clean-next; echo "▸ clean"; rm -rf .build; fi
 echo "▸ swift build ($CONFIG, arm64)"
 swift build -c "$CONFIG" --arch arm64
 BIN="$(swift build -c "$CONFIG" --arch arm64 --show-bin-path)/MTPBrowser"
@@ -43,7 +44,10 @@ rm -f "$OUT/MTPBrowser-$VERSION.zip" "$OUT/MTPBrowser-$VERSION.dmg"
 ditto -c -k --keepParent "$APP" "$OUT/MTPBrowser-$VERSION.zip"
 DMGDIR="$OUT/dmg"; rm -rf "$DMGDIR"; mkdir -p "$DMGDIR"
 cp -R "$APP" "$DMGDIR/"; ln -s /Applications "$DMGDIR/Applications"
-hdiutil create -volname "$APP_NAME" -srcfolder "$DMGDIR" -ov -format UDZO "$OUT/MTPBrowser-$VERSION.dmg" >/dev/null
+# macOS 27+: diskutil image (hdiutil create is deprecated); older systems fall back to hdiutil.
+if ! diskutil image create from --format UDZO --volumeName "$APP_NAME" "$DMGDIR" "$OUT/MTPBrowser-$VERSION.dmg" >/dev/null 2>&1; then
+  hdiutil create -volname "$APP_NAME" -srcfolder "$DMGDIR" -ov -format UDZO "$OUT/MTPBrowser-$VERSION.dmg" >/dev/null
+fi
 rm -rf "$DMGDIR"
 
 echo "▸ pkg"
