@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Combine
 import UniformTypeIdentifiers
+import MTPKit
 
 /// Finder-style "복사" window: appears while transfers run, lists each one with a
 /// progress bar and a stop button, and closes itself when everything is done.
@@ -52,7 +53,10 @@ final class CopyProgressController: NSObject, NSWindowDelegate {
                 try? await Task.sleep(for: .milliseconds(350))
                 guard let self, !Task.isCancelled else { return }
                 self.pendingHide = nil
-                if TransferManager.shared.copyWindowItems.isEmpty { self.panel?.orderOut(nil) }
+                if TransferManager.shared.copyWindowItems.isEmpty {
+                    self.panel?.orderOut(nil)
+                    MTPLog.log("copy window: closed")
+                }
             }
         }
     }
@@ -64,6 +68,7 @@ final class CopyProgressController: NSObject, NSWindowDelegate {
             if !p.setFrameUsingName("MTPCopyProgress") { p.center() }
         }
         p.orderFront(nil)
+        MTPLog.log("copy window: shown (\(TransferManager.shared.copyWindowItems.count) item(s))")
     }
 
     private func makePanel() -> NSPanel {
@@ -79,6 +84,8 @@ final class CopyProgressController: NSObject, NSWindowDelegate {
         p.becomesKeyOnlyIfNeeded = true
         p.isMovableByWindowBackground = true
         p.collectionBehavior = [.fullScreenAuxiliary]
+        p.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        p.standardWindowButton(.zoomButton)?.isHidden = true
         p.setFrameAutosaveName("MTPCopyProgress")
         p.delegate = self
         return p
@@ -143,6 +150,7 @@ struct CopyProgressRow: View {
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
             .help("중단")
+            .accessibilityLabel("중단")
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
