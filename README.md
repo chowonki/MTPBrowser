@@ -40,3 +40,17 @@ Xcode 16 이상(권장 Xcode 26)이 설치된 Mac에서:
 1. 휴대폰 알림 → USB 사용 용도를 **파일 전송**으로
 2. 휴대폰 잠금 해제 → ‘휴대전화 데이터 액세스 허용’ → **허용**
 3. 사진·이미지 캡처·Android File Transfer·OpenMTP 앱 종료
+
+## Windows 11
+
+`Windows/`에는 Windows Shell의 휴대용 장치 기능을 사용하는 WPF 앱이 있습니다.
+연결 기기와 저장소를 왼쪽에서 선택하고, 경로 막대와 파일 목록에서 원하는 폴더로 이동합니다.
+도구 모음으로 파일·폴더의 업로드와 다운로드, 새 폴더, 이름 변경, 삭제를 요청할 수 있습니다.
+전송 진행과 이름 충돌은 Windows 복사 대화상자에서 확인하세요.
+
+```powershell
+dotnet publish Windows/MTPBrowser.Windows.csproj -c Release -r win-x64 --self-contained -o publish
+```
+
+ARM64에서는 `win-arm64`를 사용하세요. Windows build 워크플로에서도 두 아키텍처의 ZIP 아티팩트를 받을 수 있습니다.
+USB 모드를 파일 전송으로 설정한 뒤, Windows 탐색기의 **내 PC**에 기기가 표시되는지 확인하세요.

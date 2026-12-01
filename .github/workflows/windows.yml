@@ -1,0 +1,28 @@
+name: Windows build
+
+on:
+  push:
+    paths: ['Windows/**', '.github/workflows/windows.yml']
+  pull_request:
+    paths: ['Windows/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        runtime: [win-x64, win-arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet publish Windows/MTPBrowser.Windows.csproj -c Release -r ${{ matrix.runtime }} --self-contained -o publish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MTPBrowser-${{ matrix.runtime }}
+          path: publish/
