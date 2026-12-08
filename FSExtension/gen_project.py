@@ -49,6 +49,7 @@ def cfg(i, name, body):
 
 
 host_bs = f"""				INFOPLIST_FILE = Host/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = Host/Host.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = {HOST_ID};
 				PRODUCT_NAME = MTPFSHost;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";"""

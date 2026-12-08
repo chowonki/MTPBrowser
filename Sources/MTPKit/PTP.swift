@@ -19,6 +19,7 @@ enum PTPOp {
     static let deleteObject: UInt16       = 0x100B
     static let sendObjectInfo: UInt16     = 0x100C
     static let sendObject: UInt16         = 0x100D
+    static let getDevicePropValue: UInt16 = 0x1015
     static let moveObject: UInt16         = 0x1019
     static let copyObject: UInt16         = 0x101A
     static let getObjectPropValue: UInt16 = 0x9803

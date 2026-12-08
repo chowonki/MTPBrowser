@@ -30,6 +30,7 @@ final class DeviceEntry: ObservableObject, Identifiable {
     }
 
     var name: String {
+        if let f = info?.friendlyName, !f.isEmpty { return f }
         if let m = info?.model, !m.isEmpty { return m.replacingOccurrences(of: "_", with: " ") }
         return candidate.displayName
     }

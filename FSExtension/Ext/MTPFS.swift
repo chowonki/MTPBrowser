@@ -1,5 +1,8 @@
+import AppKit
 import Foundation
 import FSKit
+import ImageIO
+import UniformTypeIdentifiers
 import os
 
 private let log = Logger(subsystem: "com.chowonki.MTPBrowser.mtpfs", category: "fs")
@@ -15,6 +18,13 @@ struct MTPFSExtension: UnaryFileSystemExtension {
 ///     mount -F -t mtpfs mtp://127.0.0.1:<port>/<volume> <mount point>
 final class MTPFileSystem: FSUnaryFileSystem, FSUnaryFileSystemOperations {
     private static func endpoint(_ resource: FSResource) -> (base: URL, name: String)? {
+        // Path form (a local volume, listed by Finder): …/MTPBrowser/Devices/<port>/<volume name>
+        if let r = resource as? FSPathURLResource {
+            let c = r.url.standardizedFileURL.pathComponents
+            guard c.count >= 3, c[c.count - 3] == "Devices", let port = Int(c[c.count - 2]),
+                  let base = URL(string: "http://127.0.0.1:\(port)/\(DAVClient.encode(c[c.count - 1]))/") else { return nil }
+            return (base, c[c.count - 1])
+        }
         guard let r = resource as? FSGenericURLResource,
               let host = r.url.host, let port = r.url.port else { return nil }
         let name = r.url.lastPathComponent.removingPercentEncoding ?? r.url.lastPathComponent
@@ -26,7 +36,24 @@ final class MTPFileSystem: FSUnaryFileSystem, FSUnaryFileSystemOperations {
     func probeResource(resource: FSResource, replyHandler: @escaping (FSProbeResult?, (any Error)?) -> Void) {
         guard let ep = Self.endpoint(resource) else { return replyHandler(.notRecognized, nil) }
         let id = FSContainerIdentifier(uuid: UUID.stable(for: ep.name))
-        replyHandler(.usable(name: ep.name, containerID: id), nil)
+        replyHandler(.usable(name: Self.mountPointName(ep.name), containerID: id), nil)
+    }
+
+    /// fskitd creates /Volumes/<volume name> and refuses non-ASCII names (EINVAL), and Finder drops
+    /// a volume from its sidebar once it is renamed, so the volume gets an ASCII name from the start:
+    /// the name's ASCII words ("원기의 S26 Ultra" → "S26 Ultra"), else a Latin spelling.
+    static func mountPointName(_ name: String) -> String {
+        if name.allSatisfy({ $0.isASCII }) { return name }
+        func clean(_ s: String) -> String {
+            String(s.unicodeScalars.filter { $0.isASCII && $0 != "/" && $0 != ":" }.map(Character.init))
+                .split(separator: " ").joined(separator: " ")
+        }
+        let words = name.split(separator: " ").filter { $0.allSatisfy(\.isASCII) }.joined(separator: " ")
+        if words.contains(where: { $0.isLetter || $0.isNumber }) { return clean(words) }
+        let latin = (name.applyingTransform(.toLatin, reverse: false) ?? name)
+            .applyingTransform(.stripDiacritics, reverse: false) ?? name
+        let ascii = clean(latin)
+        return ascii.isEmpty ? "MTP Device" : ascii
     }
 
     func loadResource(resource: FSResource, options: FSTaskOptions, replyHandler: @escaping (FSVolume?, (any Error)?) -> Void) {
@@ -277,7 +304,7 @@ final class MTPItem: FSItem, @unchecked Sendable {
 // MARK: - Volume
 
 final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperations, FSVolume.OpenCloseOperations,
-                       @unchecked Sendable {
+                       FSVolume.XattrOperations, @unchecked Sendable {
     private let client: DAVClient
     private let lock = NSLock()
     private let root: MTPItem
@@ -287,14 +314,65 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
     private var quota: (available: UInt64, used: UInt64) = (0, 0)
     private let scratch: URL
 
+    /// Virtual `.VolumeIcon.icns` (a phone) served from memory, so Finder shows a phone icon
+    /// without anything being written to the device.
+    private var iconItem: MTPItem?
+    private var xattrs: [String: [String: Data]] = [:]     // by item key, in memory only
+    static let iconName = ".VolumeIcon.icns"
+    static let finderInfo = "com.apple.FinderInfo"
+
     init(client: DAVClient, name: String) {
         self.client = client
         root = MTPItem(fileID: FSItem.Identifier.rootDirectory.rawValue, path: [], isDirectory: true)
         scratch = FileManager.default.temporaryDirectory.appendingPathComponent("mtpfs-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         super.init(volumeID: FSVolume.Identifier(uuid: UUID.stable(for: name + "/volume")),
-                   volumeName: FSFileName(string: name))
+                   volumeName: FSFileName(string: MTPFileSystem.mountPointName(name)))
         items[""] = root
+        if let data = Self.phoneIcon() {
+            let f = scratch.appendingPathComponent("VolumeIcon.icns")
+            if (try? data.write(to: f)) != nil {
+                let it = MTPItem(fileID: 2_000_000_000, path: [Self.iconName], isDirectory: false, size: UInt64(data.count))
+                it.localFile = f
+                iconItem = it
+            }
+        }
+    }
+
+    /// Uses the icon the app serves (a picture the user picked), if there is one.
+    private func loadCustomIcon() async {
+        let f = scratch.appendingPathComponent("CustomVolumeIcon.icns")
+        guard (try? await client.download([".mtpbrowser-volume-icon"], to: f)) != nil,
+              let size = (try? FileManager.default.attributesOfItem(atPath: f.path)[.size] as? NSNumber)?.uint64Value,
+              size > 0 else { return }
+        let it = MTPItem(fileID: 2_000_000_000, path: [Self.iconName], isDirectory: false, size: size)
+        it.localFile = f
+        locked { iconItem = it }
+    }
+
+    /// A smartphone glyph rendered as a multi-size .icns.
+    private static func phoneIcon() -> Data? {
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, UTType.icns.identifier as CFString, 7, nil) else { return nil }
+        for px in [16, 32, 64, 128, 256, 512, 1024] {
+            let side = CGFloat(px)
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8,
+                                             samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            let config = NSImage.SymbolConfiguration(pointSize: side * 0.8, weight: .light)
+                .applying(.init(paletteColors: [NSColor(white: 0.32, alpha: 1)]))
+            if let sym = NSImage(systemSymbolName: "smartphone", accessibilityDescription: nil)?.withSymbolConfiguration(config) {
+                let sz = sym.size, scale = min(side * 0.86 / sz.width, side * 0.86 / sz.height)
+                let w = sz.width * scale, h = sz.height * scale
+                sym.draw(in: NSRect(x: (side - w) / 2, y: (side - h) / 2, width: w, height: h))
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            guard let cg = rep.cgImage else { return nil }
+            CGImageDestinationAddImage(dest, cg, nil)
+        }
+        return CGImageDestinationFinalize(dest) ? out as Data : nil
     }
 
     // MARK: Helpers
@@ -494,8 +572,49 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
         run(replyHandler) {
             _ = try await self.client.propfind([], depth: 0, directory: true)   // fail early if the app is gone
             await self.refreshQuota()
+            await self.loadCustomIcon()
             return self.root
         }
+    }
+
+    // MARK: Extended attributes (kept in memory; the root advertises the custom icon)
+
+    private func rootFinderInfo() -> Data {
+        var d = Data(count: 32)
+        d[8] = 0x04                         // kHasCustomIcon (big-endian Finder flags 0x0400)
+        return d
+    }
+
+    func getXattr(named name: FSFileName, of item: FSItem, replyHandler: @escaping (Data?, (any Error)?) -> Void) {
+        guard let it = item as? MTPItem, let n = name.string else { return replyHandler(nil, POSIXError(.EINVAL)) }
+        if let v = locked({ xattrs[it.key]?[n] }) { return replyHandler(v, nil) }
+        if it.path.isEmpty, n == Self.finderInfo, iconItem != nil { return replyHandler(rootFinderInfo(), nil) }
+        replyHandler(nil, POSIXError(.ENOATTR))
+    }
+
+    func setXattr(named name: FSFileName, to value: Data?, on item: FSItem, policy: FSVolume.SetXattrPolicy,
+                  replyHandler: @escaping ((any Error)?) -> Void) {
+        guard let it = item as? MTPItem, let n = name.string else { return replyHandler(POSIXError(.EINVAL)) }
+        let err: POSIXError? = locked {
+            var attrs = xattrs[it.key] ?? [:]
+            let exists = attrs[n] != nil
+            switch policy {
+            case .mustCreate where exists: return POSIXError(.EEXIST)
+            case .mustReplace where !exists, .delete where !exists: return POSIXError(.ENOATTR)
+            case .delete: attrs[n] = nil
+            default: attrs[n] = value ?? Data()
+            }
+            xattrs[it.key] = attrs.isEmpty ? nil : attrs
+            return nil
+        }
+        replyHandler(err)
+    }
+
+    func listXattrs(of item: FSItem, replyHandler: @escaping ([FSFileName]?, (any Error)?) -> Void) {
+        guard let it = item as? MTPItem else { return replyHandler(nil, POSIXError(.EINVAL)) }
+        var names = Set(locked { xattrs[it.key].map { Array($0.keys) } ?? [] })
+        if it.path.isEmpty, iconItem != nil { names.insert(Self.finderInfo) }
+        replyHandler(names.map { FSFileName(string: $0) }, nil)
     }
 
     func deactivate(options: FSDeactivateOptions = [], replyHandler: @escaping ((any Error)?) -> Void) {
@@ -508,6 +627,9 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
                     replyHandler: @escaping (FSItem?, FSFileName?, (any Error)?) -> Void) {
         guard let dir = directory as? MTPItem, let s = name.string else {
             return replyHandler(nil, nil, POSIXError(.ENOENT))
+        }
+        if dir.path.isEmpty, s == Self.iconName, let icon = iconItem {
+            return replyHandler(icon, FSFileName(string: Self.iconName), nil)
         }
         Task {
             // Items created here but not yet listed by the phone (still being written).
@@ -643,6 +765,7 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
     func removeItem(_ item: FSItem, named name: FSFileName, fromDirectory directory: FSItem,
                     replyHandler: @escaping ((any Error)?) -> Void) {
         guard let it = item as? MTPItem, let dir = directory as? MTPItem else { return replyHandler(POSIXError(.ENOENT)) }
+        if it === iconItem { return replyHandler(POSIXError(.EPERM)) }
         runVoid(replyHandler) {
             try await self.client.delete(it.path, directory: it.isDirectory)
             if let f = it.localFile { try? FileManager.default.removeItem(at: f) }
@@ -728,6 +851,7 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
 
     func write(contents: Data, to item: FSItem, at offset: off_t, replyHandler: @escaping (Int, (any Error)?) -> Void) {
         guard let it = item as? MTPItem, !it.isDirectory else { return replyHandler(0, POSIXError(.EISDIR)) }
+        if it === iconItem { return replyHandler(0, POSIXError(.EPERM)) }
         Task {
             do {
                 let f = try await ensureLocal(it)

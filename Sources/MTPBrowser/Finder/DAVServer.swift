@@ -305,7 +305,16 @@ actor DAVServer {
         return u
     }
 
+    /// Path the FSKit extension asks for the volume icon; served from a user-chosen file.
+    static let volumeIconPath = ".mtpbrowser-volume-icon"
+
     private func get(_ req: HTTPRequest) async throws -> HTTPResponse {
+        if let comps = components(req.rawPath), comps == [Self.volumeIconPath] {
+            let f = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("MTPBrowser/DeviceIcon.icns")
+            guard let d = try? Data(contentsOf: f) else { return .status(404) }
+            return HTTPResponse(status: 200, headers: [("Content-Type", "image/icns")], body: .data(d))
+        }
         guard let comps = components(req.rawPath), let node = try await resolve(comps) else { return .status(404) }
         switch node {
         case .virtual(let key):

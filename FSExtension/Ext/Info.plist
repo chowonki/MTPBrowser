@@ -26,7 +26,7 @@
 		<key>FSSupportedSchemes</key><array><string>mtp</string></array>
 		<key>FSSupportsBlockResources</key><false/>
 		<key>FSSupportsGenericURLResources</key><true/>
-		<key>FSSupportsPathURLs</key><false/>
+		<key>FSSupportsPathURLs</key><true/>
 	</dict>
 </dict>
 </plist>

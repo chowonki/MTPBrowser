@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import NetFS
+import FSKit
 import MTPKit
 
 /// Mounts/unmounts the device's local WebDAV server as a Finder volume.
@@ -69,6 +70,23 @@ enum FinderMount {
         var allowed = CharacterSet.urlPathAllowed
         allowed.remove(charactersIn: "/?#[]@!$&'()*+,;=")
         let resource = "mtp://\(host):\(port)/" + (name.addingPercentEncoding(withAllowedCharacters: allowed) ?? name)
+        // Preferred: FSKit mounts it under /Volumes, so Finder lists it in the sidebar like a disk.
+        if let rurl = URL(string: resource) {
+            // A volume left mounted by a previous run (crash, forced quit) blocks a new mount of the
+            // same phone with "file exists" (516); unmount it first.
+            for stale in staleFSKitMounts() {
+                let (st, out) = await run("/usr/sbin/diskutil", ["unmount", "force", stale])
+                MTPLog.log("unmount stale \(stale): \(st) \(out.trimmingCharacters(in: .whitespacesAndNewlines))")
+            }
+            let (path, err) = await mountInVolumes(rurl)
+            if let path { return path }
+            MTPLog.log("FSKit /Volumes mount failed: \(err)")
+            if err.contains("disabled") || err.contains("not found") || err.contains("errorDomain error 2") {
+                await MainActor.run { FSKitHint.showIfNeeded() }
+                return nil
+            }
+        }
+        // Without the mount entitlement: mount into our own folder (works, but Finder hides it).
         let (status, msg) = await run("/sbin/mount", ["-F", "-t", "mtpfs", resource, dir.path])
         guard status == 0, isMountPoint(dir.path) else {
             MTPLog.log("FSKit mount failed (\(status)): \(msg)")
@@ -78,6 +96,40 @@ enum FinderMount {
             return nil
         }
         return dir.path
+    }
+
+    static let fskitModuleID = "com.chowonki.MTPBrowser.mtpfs"
+
+    /// Mount points of mtpfs volumes this app mounted earlier (their source is our Devices folder).
+    static func staleFSKitMounts() -> [String] {
+        var list: UnsafeMutablePointer<statfs>?
+        let n = getmntinfo(&list, MNT_NOWAIT)
+        var out: [String] = []
+        for i in 0..<Int(n) {
+            guard var m = list?[i] else { continue }
+            let type = withUnsafeBytes(of: &m.f_fstypename) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
+            let from = withUnsafeBytes(of: &m.f_mntfromname) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
+            let on = withUnsafeBytes(of: &m.f_mntonname) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
+            if type == "mtpfs", from.contains("/MTPBrowser/Devices/") { out.append(on) }
+        }
+        return out
+    }
+
+    private static func mountInVolumes(_ url: URL) async -> (String?, String) {
+        guard #available(macOS 27.0, *), let port = url.port else { return (nil, "needs macOS 27") }
+        // A path resource makes a *local* volume, which Finder lists in the sidebar (a URL resource
+        // counts as a server). The extension reads the port and name from the path itself.
+        let name = url.lastPathComponent.removingPercentEncoding ?? url.lastPathComponent
+        let devices = mountRoot.deletingLastPathComponent().appendingPathComponent("Devices/\(port)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: devices, withIntermediateDirectories: true)
+        let token = devices.appendingPathComponent(name, isDirectory: true)
+        try? FileManager.default.createDirectory(at: token, withIntermediateDirectories: true)
+        return await withCheckedContinuation { (cont: CheckedContinuation<(String?, String), Never>) in
+            FSClient.shared.mountSingleVolume(resource: FSPathURLResource(url: token, writable: true), bundleID: fskitModuleID,
+                                              options: []) { mountURL, error in
+                cont.resume(returning: (mountURL?.path, error.map { "\($0)" } ?? "no mount path"))
+            }
+        }
     }
 
     private static func run(_ tool: String, _ args: [String]) async -> (Int32, String) {
@@ -170,8 +222,9 @@ enum FSKitHint {
         """
         a.addButton(withTitle: "설정 열기")
         a.addButton(withTitle: "나중에")
-        if a.runModal() == .alertFirstButtonReturn,
-           let u = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        if #available(macOS 27.0, *), FSClient.shared.openFileSystemExtensionsSettings() { return }
+        if let u = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
             NSWorkspace.shared.open(u)
         }
     }

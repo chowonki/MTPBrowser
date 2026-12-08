@@ -44,6 +44,7 @@ chmod -R u=rwX,go=rX "$APP"
 DEVID_APP="Developer ID Application: wonki cho (T998ZQDGUB)"
 DEVID_PKG="Developer ID Installer: wonki cho (T998ZQDGUB)"
 SIGN_ID=""
+APP_ENTITLEMENTS=""
 if security find-identity -v -p codesigning 2>/dev/null | grep -q "$DEVID_APP"; then SIGN_ID="$DEVID_APP"; fi
 
 if [[ -n "$SIGN_ID" && "${FSKIT:-1}" == "1" ]]; then
@@ -57,6 +58,10 @@ if [[ -n "$SIGN_ID" && "${FSKIT:-1}" == "1" ]]; then
       -exportOptionsPlist exportOptions.plist -allowProvisioningUpdates -quiet )
   mkdir -p "$APP/Contents/Extensions"
   ditto FSExtension/build/export/MTPFSHost.app/Contents/Extensions/MTPFS.appex "$APP/Contents/Extensions/MTPFS.appex"
+  # The stand-in host has the same bundle ID: its Developer ID profile grants the app
+  # com.apple.developer.fskit.mount (mount under /Volumes so Finder lists the phone).
+  cp FSExtension/build/export/MTPFSHost.app/Contents/embedded.provisionprofile "$APP/Contents/embedded.provisionprofile"
+  APP_ENTITLEMENTS=Support/MTPBrowser.entitlements
   # Every copy of the extension that LaunchServices sees is a candidate FSKit may launch, and copies in
   # build folders break it. Unregister and delete the intermediates; only the installed app should count.
   LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
@@ -75,7 +80,7 @@ notarize() {  # $1 = file to submit (zip/dmg/pkg)
 if [[ -n "$SIGN_ID" ]]; then
   echo "▸ codesign ($SIGN_ID)"
   # The extension keeps its own signature (and provisioning profile); sign only the app around it.
-  codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP"
+  codesign --force --options runtime --timestamp ${APP_ENTITLEMENTS:+--entitlements "$APP_ENTITLEMENTS"} --sign "$SIGN_ID" "$APP"
   codesign --verify --deep --strict "$APP"
   if [[ "${NOTARIZE:-0}" == "1" ]]; then
     ditto -c -k --keepParent "$APP" "$OUT/notarize-app.zip"

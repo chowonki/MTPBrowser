@@ -8,6 +8,8 @@ public struct MTPDeviceInfo: Sendable, Hashable {
     public var vendorExtension: String
     public var operations: Set<UInt16>
     public var objectProperties: Set<UInt16> = []
+    /// MTP "Device Friendly Name" (property 0xD402) — the name the user gave the phone.
+    public var friendlyName: String = ""
 
     public func supports(_ op: UInt16) -> Bool { operations.contains(op) }
 }

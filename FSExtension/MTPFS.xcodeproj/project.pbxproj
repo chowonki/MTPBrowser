@@ -120,6 +120,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				INFOPLIST_FILE = Host/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = Host/Host.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chowonki.MTPBrowser;
 				PRODUCT_NAME = MTPFSHost;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
@@ -130,6 +131,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				INFOPLIST_FILE = Host/Info.plist;
+				CODE_SIGN_ENTITLEMENTS = Host/Host.entitlements;
 				PRODUCT_BUNDLE_IDENTIFIER = com.chowonki.MTPBrowser;
 				PRODUCT_NAME = MTPFSHost;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";

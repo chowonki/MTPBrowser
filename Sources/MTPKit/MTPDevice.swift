@@ -119,10 +119,12 @@ public final class MTPDevice: @unchecked Sendable {
             var attempt = 0
             while true {
                 do {
-                    let info = try _getDeviceInfo()
+                    var info = try _getDeviceInfo()
                     MTPLog.log("device info: \(info.manufacturer) \(info.model) ops=\(info.operations.count) copy=\(info.supports(PTPOp.copyObject)) move=\(info.supports(PTPOp.moveObject)) ops=\(info.operations.sorted().map { String(format: "%04X", $0) }.joined(separator: ","))")
-                    self.info = info
                     try _openSession()
+                    info.friendlyName = _friendlyName(info)
+                    MTPLog.log("friendly name: \(info.friendlyName)")
+                    self.info = info
                     return info
                 } catch let e as USBError where !e.isDisconnected && attempt < 3 {
                     attempt += 1
@@ -170,6 +172,15 @@ public final class MTPDevice: @unchecked Sendable {
         let serial = (try? r.string()) ?? ""
         return MTPDeviceInfo(manufacturer: manufacturer, model: model, deviceVersion: version,
                              serial: serial, vendorExtension: ext, operations: Set(ops))
+    }
+
+    /// Reads the Device Friendly Name property (0xD402); empty when unsupported.
+    private func _friendlyName(_ info: MTPDeviceInfo) -> String {
+        guard info.supports(PTPOp.getDevicePropValue) else { return "" }
+        let sink = BytesSink()
+        guard (try? transact(PTPOp.getDevicePropValue, [0xD402], dataIn: sink)) != nil else { return "" }
+        var r = PTPReader(sink.bytes)
+        return ((try? r.string()) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func _openSession() throws {
