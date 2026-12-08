@@ -1,0 +1,169 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+		A1B2C3D4E5F600000000000D = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000006; };
+		A1B2C3D4E5F600000000000E = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000008; };
+		A1B2C3D4E5F600000000000F = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F600000000000C; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+
+		A1B2C3D4E5F600000000001A = {isa = PBXContainerItemProxy; containerPortal = A1B2C3D4E5F6000000000001; proxyType = 1; remoteGlobalIDString = A1B2C3D4E5F6000000000011; remoteInfo = MTPFS; };
+
+		A1B2C3D4E5F6000000000015 = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(EXTENSIONS_FOLDER_PATH)";
+			dstSubfolderSpec = 16;
+			files = ( A1B2C3D4E5F600000000000F, );
+			name = "Embed ExtensionKit Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+
+		A1B2C3D4E5F6000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000007 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MTPFS.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000009 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A1B2C3D4E5F600000000000A = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Ext.entitlements; sourceTree = "<group>"; };
+		A1B2C3D4E5F600000000000B = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MTPFSSpike.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1B2C3D4E5F600000000000C = {isa = PBXFileReference; explicitFileType = "wrapper.extensionkit-extension"; includeInIndex = 0; path = MTPFS.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+
+		A1B2C3D4E5F6000000000013 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
+		A1B2C3D4E5F6000000000017 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
+
+		A1B2C3D4E5F6000000000002 = {isa = PBXGroup; children = ( A1B2C3D4E5F6000000000004, A1B2C3D4E5F6000000000005, A1B2C3D4E5F6000000000003, ); sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000003 = {isa = PBXGroup; children = ( A1B2C3D4E5F600000000000B, A1B2C3D4E5F600000000000C, ); name = Products; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000004 = {isa = PBXGroup; children = ( A1B2C3D4E5F6000000000006, A1B2C3D4E5F6000000000007, ); path = Host; sourceTree = "<group>"; };
+		A1B2C3D4E5F6000000000005 = {isa = PBXGroup; children = ( A1B2C3D4E5F6000000000008, A1B2C3D4E5F6000000000009, A1B2C3D4E5F600000000000A, ); path = Ext; sourceTree = "<group>"; };
+
+		A1B2C3D4E5F6000000000010 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1B2C3D4E5F600000000001E;
+			buildPhases = ( A1B2C3D4E5F6000000000012, A1B2C3D4E5F6000000000013, A1B2C3D4E5F6000000000014, A1B2C3D4E5F6000000000015, );
+			buildRules = ( );
+			dependencies = ( A1B2C3D4E5F6000000000019, );
+			name = MTPFSSpike;
+			productName = MTPFSSpike;
+			productReference = A1B2C3D4E5F600000000000B;
+			productType = "com.apple.product-type.application";
+		};
+		A1B2C3D4E5F6000000000011 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A1B2C3D4E5F6000000000021;
+			buildPhases = ( A1B2C3D4E5F6000000000016, A1B2C3D4E5F6000000000017, A1B2C3D4E5F6000000000018, );
+			buildRules = ( );
+			dependencies = ( );
+			name = MTPFS;
+			productName = MTPFS;
+			productReference = A1B2C3D4E5F600000000000C;
+			productType = "com.apple.product-type.extensionkit-extension";
+		};
+
+		A1B2C3D4E5F6000000000001 = {
+			isa = PBXProject;
+			attributes = { BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 2700; LastUpgradeCheck = 2700; };
+			buildConfigurationList = A1B2C3D4E5F600000000001B;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = ko;
+			hasScannedForEncodings = 0;
+			knownRegions = ( en, ko, Base, );
+			mainGroup = A1B2C3D4E5F6000000000002;
+			productRefGroup = A1B2C3D4E5F6000000000003;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = ( A1B2C3D4E5F6000000000010, A1B2C3D4E5F6000000000011, );
+		};
+
+		A1B2C3D4E5F6000000000014 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
+		A1B2C3D4E5F6000000000018 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
+		A1B2C3D4E5F6000000000012 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ( A1B2C3D4E5F600000000000D, ); runOnlyForDeploymentPostprocessing = 0; };
+		A1B2C3D4E5F6000000000016 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ( A1B2C3D4E5F600000000000E, ); runOnlyForDeploymentPostprocessing = 0; };
+		A1B2C3D4E5F6000000000019 = {isa = PBXTargetDependency; target = A1B2C3D4E5F6000000000011; targetProxy = A1B2C3D4E5F600000000001A; };
+
+		A1B2C3D4E5F600000000001C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = T998ZQDGUB;
+				ENABLE_HARDENED_RUNTIME = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				DEBUG_INFORMATION_FORMAT = dwarf;
+			};
+			name = Debug;
+		};
+		A1B2C3D4E5F600000000001D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = T998ZQDGUB;
+				ENABLE_HARDENED_RUNTIME = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				SDKROOT = macosx;
+				SWIFT_VERSION = 5.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				DEBUG_INFORMATION_FORMAT = dwarf;
+			};
+			name = Release;
+		};
+		A1B2C3D4E5F600000000001F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = Host/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.chowonki.MTPBrowser.spike;
+				PRODUCT_NAME = MTPFSSpike;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
+			};
+			name = Debug;
+		};
+		A1B2C3D4E5F6000000000020 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = Host/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.chowonki.MTPBrowser.spike;
+				PRODUCT_NAME = MTPFSSpike;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
+			};
+			name = Release;
+		};
+		A1B2C3D4E5F6000000000022 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = Ext/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.chowonki.MTPBrowser.spike.mtpfs;
+				PRODUCT_NAME = MTPFS;
+				CODE_SIGN_ENTITLEMENTS = Ext/Ext.entitlements;
+				SKIP_INSTALL = YES;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks @executable_path/../../../../Frameworks";
+			};
+			name = Debug;
+		};
+		A1B2C3D4E5F6000000000023 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = Ext/Info.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = com.chowonki.MTPBrowser.spike.mtpfs;
+				PRODUCT_NAME = MTPFS;
+				CODE_SIGN_ENTITLEMENTS = Ext/Ext.entitlements;
+				SKIP_INSTALL = YES;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks @executable_path/../../../../Frameworks";
+			};
+			name = Release;
+		};
+
+		A1B2C3D4E5F600000000001B = {isa = XCConfigurationList; buildConfigurations = ( A1B2C3D4E5F600000000001C, A1B2C3D4E5F600000000001D, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A1B2C3D4E5F600000000001E = {isa = XCConfigurationList; buildConfigurations = ( A1B2C3D4E5F600000000001F, A1B2C3D4E5F6000000000020, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A1B2C3D4E5F6000000000021 = {isa = XCConfigurationList; buildConfigurations = ( A1B2C3D4E5F6000000000022, A1B2C3D4E5F6000000000023, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+	};
+	rootObject = A1B2C3D4E5F6000000000001;
+}
