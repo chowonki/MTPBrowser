@@ -27,7 +27,7 @@
 		A1B2C3D4E5F6000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MTPFS.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000009 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A1B2C3D4E5F600000000000A = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Ext.entitlements; sourceTree = "<group>"; };
-		A1B2C3D4E5F600000000000B = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MTPFSSpike.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1B2C3D4E5F600000000000B = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MTPFSHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1B2C3D4E5F600000000000C = {isa = PBXFileReference; explicitFileType = "wrapper.extensionkit-extension"; includeInIndex = 0; path = MTPFS.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 
 		A1B2C3D4E5F6000000000013 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; };
@@ -44,8 +44,8 @@
 			buildPhases = ( A1B2C3D4E5F6000000000012, A1B2C3D4E5F6000000000013, A1B2C3D4E5F6000000000014, A1B2C3D4E5F6000000000015, );
 			buildRules = ( );
 			dependencies = ( A1B2C3D4E5F6000000000019, );
-			name = MTPFSSpike;
-			productName = MTPFSSpike;
+			name = MTPFSHost;
+			productName = MTPFSHost;
 			productReference = A1B2C3D4E5F600000000000B;
 			productType = "com.apple.product-type.application";
 		};
@@ -120,8 +120,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				INFOPLIST_FILE = Host/Info.plist;
-				PRODUCT_BUNDLE_IDENTIFIER = com.chowonki.MTPBrowser.spike;
-				PRODUCT_NAME = MTPFSSpike;
+				PRODUCT_BUNDLE_IDENTIFIER = com.chowonki.MTPBrowser;
+				PRODUCT_NAME = MTPFSHost;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
 			};
 			name = Debug;
@@ -130,8 +130,8 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				INFOPLIST_FILE = Host/Info.plist;
-				PRODUCT_BUNDLE_IDENTIFIER = com.chowonki.MTPBrowser.spike;
-				PRODUCT_NAME = MTPFSSpike;
+				PRODUCT_BUNDLE_IDENTIFIER = com.chowonki.MTPBrowser;
+				PRODUCT_NAME = MTPFSHost;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
 			};
 			name = Release;
@@ -140,7 +140,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				INFOPLIST_FILE = Ext/Info.plist;
-				PRODUCT_BUNDLE_IDENTIFIER = com.chowonki.MTPBrowser.spike.mtpfs;
+				PRODUCT_BUNDLE_IDENTIFIER = com.chowonki.MTPBrowser.mtpfs;
 				PRODUCT_NAME = MTPFS;
 				CODE_SIGN_ENTITLEMENTS = Ext/Ext.entitlements;
 				SKIP_INSTALL = YES;
@@ -152,7 +152,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				INFOPLIST_FILE = Ext/Info.plist;
-				PRODUCT_BUNDLE_IDENTIFIER = com.chowonki.MTPBrowser.spike.mtpfs;
+				PRODUCT_BUNDLE_IDENTIFIER = com.chowonki.MTPBrowser.mtpfs;
 				PRODUCT_NAME = MTPFS;
 				CODE_SIGN_ENTITLEMENTS = Ext/Ext.entitlements;
 				SKIP_INSTALL = YES;

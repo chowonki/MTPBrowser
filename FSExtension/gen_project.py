@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Writes MTPFS.xcodeproj: a small host app that embeds the FSKit extension (ExtensionKit).
+"""Writes MTPFS.xcodeproj: a stand-in host app that embeds the FSKit extension (ExtensionKit).
+
+build-app.sh archives it with Developer ID and copies MTPFS.appex into MTP Browser.app.
 
 Run from this folder:  python3 gen_project.py
 """
@@ -7,8 +9,8 @@ import itertools
 import os
 
 TEAM = "T998ZQDGUB"
-HOST_ID = "com.chowonki.MTPBrowser.spike"
-EXT_ID = "com.chowonki.MTPBrowser.spike.mtpfs"
+HOST_ID = "com.chowonki.MTPBrowser"
+EXT_ID = "com.chowonki.MTPBrowser.mtpfs"
 
 _c = itertools.count(1)
 def nid():
@@ -48,7 +50,7 @@ def cfg(i, name, body):
 
 host_bs = f"""				INFOPLIST_FILE = Host/Info.plist;
 				PRODUCT_BUNDLE_IDENTIFIER = {HOST_ID};
-				PRODUCT_NAME = MTPFSSpike;
+				PRODUCT_NAME = MTPFSHost;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";"""
 ext_bs = f"""				INFOPLIST_FILE = Ext/Info.plist;
 				PRODUCT_BUNDLE_IDENTIFIER = {EXT_ID};
@@ -87,7 +89,7 @@ pbx = f"""// !$*UTF8*$!
 		{i['ext_src_ref']} = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MTPFS.swift; sourceTree = "<group>"; }};
 		{i['ext_plist_ref']} = {{isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; }};
 		{i['ext_ent_ref']} = {{isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Ext.entitlements; sourceTree = "<group>"; }};
-		{i['host_app_ref']} = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MTPFSSpike.app; sourceTree = BUILT_PRODUCTS_DIR; }};
+		{i['host_app_ref']} = {{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MTPFSHost.app; sourceTree = BUILT_PRODUCTS_DIR; }};
 		{i['ext_appex_ref']} = {{isa = PBXFileReference; explicitFileType = "wrapper.extensionkit-extension"; includeInIndex = 0; path = MTPFS.appex; sourceTree = BUILT_PRODUCTS_DIR; }};
 
 		{i['host_fw_ph']} = {{isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ( ); runOnlyForDeploymentPostprocessing = 0; }};
@@ -104,8 +106,8 @@ pbx = f"""// !$*UTF8*$!
 			buildPhases = ( {i['host_src_ph']}, {i['host_fw_ph']}, {i['host_res_ph']}, {i['host_embed_ph']}, );
 			buildRules = ( );
 			dependencies = ( {i['dep']}, );
-			name = MTPFSSpike;
-			productName = MTPFSSpike;
+			name = MTPFSHost;
+			productName = MTPFSHost;
 			productReference = {i['host_app_ref']};
 			productType = "com.apple.product-type.application";
 		}};

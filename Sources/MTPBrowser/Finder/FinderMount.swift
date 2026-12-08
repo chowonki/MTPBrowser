@@ -11,6 +11,11 @@ enum FinderMount {
     /// falls back to NetFS. Returns the mount point or nil.
     static func mount(url: URL, name: String) async -> String? {
         let start = Date()
+        // A real local volume through the app's FSKit extension, when the user has enabled it.
+        if let p = await mountFSKit(url: url, name: name) {
+            MTPLog.log("FSKit mount ok in \(Int(Date().timeIntervalSince(start)))s")
+            return p
+        }
         if let p = await mountDirect(url: url, name: name) {
             MTPLog.log("mount_webdav ok in \(Int(Date().timeIntervalSince(start)))s")
             return p
@@ -44,6 +49,50 @@ enum FinderMount {
                 let msg = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
                 if p.terminationStatus != 0 { MTPLog.log("mount_webdav exit \(p.terminationStatus): \(msg)") }
                 cont.resume(returning: p.terminationStatus == 0 ? dir.path : nil)
+            }
+        }
+    }
+
+    /// The FSKit extension embedded in this app (`MTP Browser.app/Contents/Extensions`).
+    static var hasFSKitExtension: Bool {
+        FileManager.default.fileExists(atPath: Bundle.main.bundleURL
+            .appendingPathComponent("Contents/Extensions/MTPFS.appex").path)
+    }
+
+    /// `mount -F -t mtpfs mtp://127.0.0.1:<port>/<name> <dir>`: the extension reads the phone through
+    /// the same local server. Returns nil (and remembers why) when the extension is missing or off.
+    private static func mountFSKit(url: URL, name: String) async -> String? {
+        guard hasFSKitExtension, let host = url.host, let port = url.port else { return nil }
+        let dir = mountRoot.appendingPathComponent(name, isDirectory: true)
+        if isMountPoint(dir.path) { forceUnmount(dir.path) }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/?#[]@!$&'()*+,;=")
+        let resource = "mtp://\(host):\(port)/" + (name.addingPercentEncoding(withAllowedCharacters: allowed) ?? name)
+        let (status, msg) = await run("/sbin/mount", ["-F", "-t", "mtpfs", resource, dir.path])
+        guard status == 0, isMountPoint(dir.path) else {
+            MTPLog.log("FSKit mount failed (\(status)): \(msg)")
+            if msg.contains("disabled") || msg.contains("not found") {
+                await MainActor.run { FSKitHint.showIfNeeded() }
+            }
+            return nil
+        }
+        return dir.path
+    }
+
+    private static func run(_ tool: String, _ args: [String]) async -> (Int32, String) {
+        await withCheckedContinuation { (cont: CheckedContinuation<(Int32, String), Never>) in
+            DispatchQueue.global().async {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: tool)
+                p.arguments = args
+                let out = Pipe()
+                p.standardError = out
+                p.standardOutput = out
+                do { try p.run() } catch { cont.resume(returning: (-1, "\(error)")); return }
+                let data = out.fileHandleForReading.readDataToEndOfFile()
+                p.waitUntilExit()
+                cont.resume(returning: (p.terminationStatus, String(decoding: data, as: UTF8.self)))
             }
         }
     }
@@ -99,5 +148,31 @@ enum FinderMount {
 
     static func reveal(_ path: String) {
         NSWorkspace.shared.open(URL(fileURLWithPath: path, isDirectory: true))
+    }
+}
+
+/// Tells the user, once, how to turn on the file system extension (macOS only lets them do it).
+@MainActor
+enum FSKitHint {
+    static func showIfNeeded(force: Bool = false) {
+        guard force || !UserDefaults.standard.bool(forKey: "fskitHintShown") else { return }
+        UserDefaults.standard.set(true, forKey: "fskitHintShown")
+        let a = NSAlert()
+        a.messageText = "휴대폰을 일반 디스크처럼 연결하려면 파일 시스템 확장을 켜세요"
+        a.informativeText = """
+        지금은 네트워크 드라이브로 연결했어요. 확장을 켜면 Finder에서 일반 디스크처럼 보여요.
+
+        1. 시스템 설정 › 일반 › 로그인 항목 및 확장 프로그램
+        2. ‘확장 프로그램’에서 ‘카테고리별’을 누르고
+        3. ‘파일 시스템 확장’ ⓘ에서 ‘MTP Browser’를 켜세요.
+
+        켠 뒤 휴대폰을 다시 연결하면 적용돼요.
+        """
+        a.addButton(withTitle: "설정 열기")
+        a.addButton(withTitle: "나중에")
+        if a.runModal() == .alertFirstButtonReturn,
+           let u = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
+            NSWorkspace.shared.open(u)
+        }
     }
 }

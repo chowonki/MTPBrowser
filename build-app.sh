@@ -39,12 +39,57 @@ rm -rf "$ICONSET"
 # Info.plist makes macOS report the app as damaged.
 chmod -R u=rwX,go=rX "$APP"
 
-echo "▸ codesign (ad-hoc)"
-codesign --force --deep --sign - "$APP"
+# With the Developer ID certificate (paid team): embed the FSKit extension and sign for distribution.
+# FSKIT=0 skips the extension; NOTARIZE=1 also notarizes and staples the app, dmg and pkg.
+DEVID_APP="Developer ID Application: wonki cho (T998ZQDGUB)"
+DEVID_PKG="Developer ID Installer: wonki cho (T998ZQDGUB)"
+SIGN_ID=""
+if security find-identity -v -p codesigning 2>/dev/null | grep -q "$DEVID_APP"; then SIGN_ID="$DEVID_APP"; fi
+
+if [[ -n "$SIGN_ID" && "${FSKIT:-1}" == "1" ]]; then
+  echo "▸ FSKit extension (Developer ID)"
+  ( cd FSExtension
+    python3 gen_project.py >/dev/null
+    rm -rf build/MTPFSHost.xcarchive build/export
+    xcodebuild -project MTPFS.xcodeproj -scheme MTPFSHost -configuration Release -derivedDataPath build/dd \
+      -archivePath build/MTPFSHost.xcarchive -allowProvisioningUpdates archive -quiet
+    xcodebuild -exportArchive -archivePath build/MTPFSHost.xcarchive -exportPath build/export \
+      -exportOptionsPlist exportOptions.plist -allowProvisioningUpdates -quiet )
+  mkdir -p "$APP/Contents/Extensions"
+  ditto FSExtension/build/export/MTPFSHost.app/Contents/Extensions/MTPFS.appex "$APP/Contents/Extensions/MTPFS.appex"
+  # Every copy of the extension that LaunchServices sees is a candidate FSKit may launch, and copies in
+  # build folders break it. Unregister and delete the intermediates; only the installed app should count.
+  LSREG=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+  for p in FSExtension/build/export/MTPFSHost.app \
+           FSExtension/build/dd/Build/Intermediates.noindex/ArchiveIntermediates/MTPFSHost/InstallationBuildProductsLocation/Applications/MTPFSHost.app; do
+    [ -e "$p" ] && "$LSREG" -u "$PWD/$p" 2>/dev/null || true
+  done
+  rm -rf FSExtension/build/export FSExtension/build/MTPFSHost.xcarchive FSExtension/build/dd/Build/Intermediates.noindex/ArchiveIntermediates
+fi
+
+notarize() {  # $1 = file to submit (zip/dmg/pkg)
+  echo "  notarizing $(basename "$1")…"
+  xcrun notarytool submit "$1" --keychain-profile AppsPad --wait | grep -E "status:" | tail -1
+}
+
+if [[ -n "$SIGN_ID" ]]; then
+  echo "▸ codesign ($SIGN_ID)"
+  # The extension keeps its own signature (and provisioning profile); sign only the app around it.
+  codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$APP"
+  codesign --verify --deep --strict "$APP"
+  if [[ "${NOTARIZE:-0}" == "1" ]]; then
+    ditto -c -k --keepParent "$APP" "$OUT/notarize-app.zip"
+    notarize "$OUT/notarize-app.zip"; rm -f "$OUT/notarize-app.zip"
+    xcrun stapler staple "$APP" >/dev/null
+  fi
+else
+  echo "▸ codesign (ad-hoc)"
+  codesign --force --deep --sign - "$APP"
+fi
 
 echo "▸ packaging"
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Support/Info.plist)
-rm -f "$OUT/MTPBrowser-$VERSION.zip" "$OUT/MTPBrowser-$VERSION.dmg"
+rm -f "$OUT/MTPBrowser-$VERSION.zip" "$OUT/MTPBrowser-$VERSION.dmg" "$OUT/MTPBrowser-$VERSION.pkg"
 ditto -c -k --keepParent "$APP" "$OUT/MTPBrowser-$VERSION.zip"
 DMGDIR="$OUT/dmg"; rm -rf "$DMGDIR"; mkdir -p "$DMGDIR"
 cp -R "$APP" "$DMGDIR/"; ln -s /Applications "$DMGDIR/Applications"
@@ -53,13 +98,24 @@ if ! diskutil image create from --format UDZO --volumeName "$APP_NAME" "$DMGDIR"
   hdiutil create -volname "$APP_NAME" -srcfolder "$DMGDIR" -ov -format UDZO "$OUT/MTPBrowser-$VERSION.dmg" >/dev/null
 fi
 rm -rf "$DMGDIR"
+if [[ -n "$SIGN_ID" ]]; then codesign --force --timestamp --sign "$SIGN_ID" "$OUT/MTPBrowser-$VERSION.dmg"; fi
 
 echo "▸ pkg"
 PKGROOT="$OUT/pkgroot"; rm -rf "$PKGROOT"; mkdir -p "$PKGROOT/Applications"
 cp -R "$APP" "$PKGROOT/Applications/"
+PKGSIGN=()
+if [[ -n "$SIGN_ID" ]] && security find-identity -v 2>/dev/null | grep -q "$DEVID_PKG"; then PKGSIGN=(--sign "$DEVID_PKG" --timestamp); fi
 pkgbuild --root "$PKGROOT" --identifier "$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" Support/Info.plist)" \
-  --version "$VERSION" --install-location / "$OUT/MTPBrowser-$VERSION.pkg" >/dev/null
+  --version "$VERSION" --install-location / "${PKGSIGN[@]}" "$OUT/MTPBrowser-$VERSION.pkg" >/dev/null
 rm -rf "$PKGROOT"
+
+if [[ -n "$SIGN_ID" && "${NOTARIZE:-0}" == "1" ]]; then
+  notarize "$OUT/MTPBrowser-$VERSION.dmg"; xcrun stapler staple "$OUT/MTPBrowser-$VERSION.dmg" >/dev/null
+  if [[ ${#PKGSIGN[@]} -gt 0 ]]; then notarize "$OUT/MTPBrowser-$VERSION.pkg"; xcrun stapler staple "$OUT/MTPBrowser-$VERSION.pkg" >/dev/null; fi
+fi
+
+# The app in build/ carries the extension too; keep it out of LaunchServices (install it to use it).
+[ -d "$APP/Contents/Extensions" ] && /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$PWD/$APP" 2>/dev/null || true
 
 echo "✓ $APP"
 echo "✓ $OUT/MTPBrowser-$VERSION.zip, $OUT/MTPBrowser-$VERSION.dmg, $OUT/MTPBrowser-$VERSION.pkg"
