@@ -110,9 +110,14 @@ PKGROOT="$OUT/pkgroot"; rm -rf "$PKGROOT"; mkdir -p "$PKGROOT/Applications"
 cp -R "$APP" "$PKGROOT/Applications/"
 PKGSIGN=()
 if [[ -n "$SIGN_ID" ]] && security find-identity -v 2>/dev/null | grep -q "$DEVID_PKG"; then PKGSIGN=(--sign "$DEVID_PKG" --timestamp); fi
-pkgbuild --root "$PKGROOT" --identifier "$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" Support/Info.plist)" \
+# Always install into /Applications (not over a copy found elsewhere, e.g. ~/Applications), and
+# quit a running app first (Support/pkg-scripts: preinstall quits it, postinstall reopens it).
+COMPONENTS="$OUT/components.plist"
+pkgbuild --analyze --root "$PKGROOT" "$COMPONENTS" >/dev/null
+plutil -replace 0.BundleIsRelocatable -bool NO "$COMPONENTS"
+pkgbuild --root "$PKGROOT" --component-plist "$COMPONENTS" --scripts Support/pkg-scripts --identifier "$(/usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" Support/Info.plist)" \
   --version "$VERSION" --install-location / "${PKGSIGN[@]}" "$OUT/MTPBrowser-$VERSION.pkg" >/dev/null
-rm -rf "$PKGROOT"
+rm -rf "$PKGROOT" "$COMPONENTS"
 
 if [[ -n "$SIGN_ID" && "${NOTARIZE:-0}" == "1" ]]; then
   notarize "$OUT/MTPBrowser-$VERSION.dmg"; xcrun stapler staple "$OUT/MTPBrowser-$VERSION.dmg" >/dev/null

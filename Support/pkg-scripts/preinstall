@@ -1,0 +1,21 @@
+#!/bin/bash
+# Quit a running MTP Browser before the new version is installed (it unmounts its phone volumes
+# on quit). Remembered in a flag so postinstall can start the new version again.
+BUNDLE_ID="com.chowonki.MTPBrowser"
+FLAG="/tmp/.mtpbrowser-was-running"
+rm -f "$FLAG"
+pgrep -f "MTP Browser.app/Contents/MacOS/" >/dev/null || exit 0
+touch "$FLAG"
+USER_NAME=$(stat -f %Su /dev/console)
+USER_ID=$(id -u "$USER_NAME" 2>/dev/null)
+if [[ -n "$USER_ID" && "$USER_NAME" != "root" ]]; then
+  launchctl asuser "$USER_ID" sudo -u "$USER_NAME" osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 &
+fi
+for _ in $(seq 1 30); do
+  pgrep -f "MTP Browser.app/Contents/MacOS/" >/dev/null || exit 0
+  sleep 0.5
+done
+pkill -f "MTP Browser.app/Contents/MacOS/" || true
+sleep 1
+pkill -9 -f "MTP Browser.app/Contents/MacOS/" || true
+exit 0

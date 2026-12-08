@@ -1,0 +1,11 @@
+#!/bin/bash
+# Start the new version again if the old one was running when the install began.
+FLAG="/tmp/.mtpbrowser-was-running"
+[[ -f "$FLAG" ]] || exit 0
+rm -f "$FLAG"
+USER_NAME=$(stat -f %Su /dev/console)
+USER_ID=$(id -u "$USER_NAME" 2>/dev/null)
+if [[ -n "$USER_ID" && "$USER_NAME" != "root" ]]; then
+  launchctl asuser "$USER_ID" sudo -u "$USER_NAME" open "/Applications/MTP Browser.app" >/dev/null 2>&1 || true
+fi
+exit 0
