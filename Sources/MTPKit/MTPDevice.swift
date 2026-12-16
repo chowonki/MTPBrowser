@@ -36,9 +36,13 @@ final class FileSource: PTPDataSource {
     }
     deinit { try? handle.close() }
     func read(into buf: UnsafeMutableRawPointer, max: Int) throws -> Int {
-        guard let d = try handle.read(upToCount: max), !d.isEmpty else { return 0 }
-        d.withUnsafeBytes { buf.copyMemory(from: $0.baseAddress!, byteCount: d.count) }
-        return d.count
+        // The whole upload is one block on a serial queue, so without a pool of its own every
+        // chunk read here would stay in memory until the file is done.
+        try autoreleasepool {
+            guard let d = try handle.read(upToCount: max), !d.isEmpty else { return 0 }
+            d.withUnsafeBytes { buf.copyMemory(from: $0.baseAddress!, byteCount: d.count) }
+            return d.count
+        }
     }
 }
 
@@ -65,7 +69,9 @@ final class FileSink: PTPDataSink {
     deinit { try? handle.close() }
     func begin(total: UInt64?) throws {}
     func write(_ ptr: UnsafeRawPointer, count: Int) throws {
-        try handle.write(contentsOf: Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: ptr), count: count, deallocator: .none))
+        try autoreleasepool {
+            try handle.write(contentsOf: Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: ptr), count: count, deallocator: .none))
+        }
     }
 }
 
@@ -469,7 +475,7 @@ public final class MTPDevice: @unchecked Sendable {
             var sent: UInt64 = 0
             while true {
                 while filled < Self.chunk {
-                    let n = try src.read(into: buffer.advanced(by: filled), max: Self.chunk - filled)
+                    let n = try localIO(tid) { try src.read(into: buffer.advanced(by: filled), max: Self.chunk - filled) }
                     if n == 0 { break }
                     filled += n
                 }
@@ -506,7 +512,7 @@ public final class MTPDevice: @unchecked Sendable {
             let total: UInt64 = unknownLength ? (expectedTotal ?? 0) : UInt64(len) - 12
             try sink.begin(total: unknownLength ? expectedTotal : total)
             var received = UInt64(n - 12)
-            if n > 12 { try sink.write(buffer.advanced(by: 12), count: n - 12) }
+            if n > 12 { try localIO(tid) { try sink.write(buffer.advanced(by: 12), count: n - 12) } }
             control?.onProgress?(received, total)
             var lastWasFull = n == Self.chunk
             while unknownLength ? lastWasFull : received < total {
@@ -516,7 +522,7 @@ public final class MTPDevice: @unchecked Sendable {
                 }
                 let m = try transport.read(into: buffer, capacity: Self.chunk, timeout: 30000)
                 if m == 0 { if unknownLength { break } else { continue } }
-                try sink.write(buffer, count: m)
+                try localIO(tid) { try sink.write(buffer, count: m) }
                 received += UInt64(m)
                 lastWasFull = m == Self.chunk
                 control?.onProgress?(received, max(total, received))
@@ -539,6 +545,15 @@ public final class MTPDevice: @unchecked Sendable {
             return resp
         }
         throw MTPError.protocolError("응답을 받지 못했습니다")
+    }
+
+    /// File I/O in the middle of a data phase. If it fails (e.g. the Mac's disk is full), the phone is
+    /// told to stop, or the rest of the data would be taken for the answer to the next request.
+    private func localIO<T>(_ tid: UInt32, _ body: () throws -> T) throws -> T {
+        do { return try body() } catch {
+            transport.cancelTransaction(tid)
+            throw error
+        }
     }
 
     private func readSkippingZLP(timeout: UInt32) throws -> Int {

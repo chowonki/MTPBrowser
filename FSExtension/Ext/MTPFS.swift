@@ -101,7 +101,10 @@ final class DAVClient: @unchecked Sendable {
     init(base: URL) {
         self.base = base
         let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = 600
+        // The server answers a PUT/GET only after the phone has taken/sent the whole file, and other
+        // requests queue behind it, so a large file can keep a request silent for a long time. If the
+        // app quits, the connection drops and the request fails right away regardless of this.
+        cfg.timeoutIntervalForRequest = 24 * 3600
         cfg.timeoutIntervalForResource = 24 * 3600
         cfg.httpMaximumConnectionsPerHost = 4
         session = URLSession(configuration: cfg)
@@ -144,9 +147,22 @@ final class DAVClient: @unchecked Sendable {
         }
     }
 
+    /// The errno behind an error, so that e.g. a full Mac disk reaches Finder as ENOSPC.
+    static func posix(from error: any Error) -> any Error {
+        if error is POSIXError { return error }
+        var e: NSError? = error as NSError
+        while let cur = e {
+            if cur.domain == NSPOSIXErrorDomain, let c = POSIXErrorCode(rawValue: Int32(cur.code)) { return POSIXError(c) }
+            e = cur.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return POSIXError(.EIO)
+    }
+
     /// Children of a directory (depth 1), or the item itself (depth 0).
-    func propfind(_ path: [String], depth: Int, directory: Bool) async throws -> [DAVEntry] {
+    /// `freshQuota` makes the server ask the phone for its current free space.
+    func propfind(_ path: [String], depth: Int, directory: Bool, freshQuota: Bool = false) async throws -> [DAVEntry] {
         var r = request("PROPFIND", path, directory: directory, headers: ["Depth": "\(depth)", "Content-Type": "application/xml"])
+        if freshQuota { r.setValue("1", forHTTPHeaderField: "X-MTP-Fresh-Quota") }
         r.httpBody = Data(#"<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:allprop/></D:propfind>"#.utf8)
         let (data, resp) = try await session.data(for: r)
         try Self.check(resp, ok: [207])
@@ -275,25 +291,77 @@ final class PropfindParser: NSObject, XMLParserDelegate {
 
 // MARK: - Items
 
+/// A property whose reads and writes are each atomic.
+@propertyWrapper
+final class Locked<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: T
+    init(wrappedValue: T) { value = wrappedValue }
+    var wrappedValue: T {
+        get { lock.lock(); defer { lock.unlock() }; return value }
+        set { lock.lock(); let old = value; value = newValue; lock.unlock(); _ = old }
+    }
+}
+
+/// A first-come-first-served lock that can be held across `await`.
+final class AsyncGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var held = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    private func acquire() async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            lock.lock()
+            if held { waiters.append(c); lock.unlock(); return }
+            held = true
+            lock.unlock()
+            c.resume()
+        }
+    }
+
+    private func release() {
+        lock.lock()
+        let next = waiters.isEmpty ? nil : waiters.removeFirst()
+        if next == nil { held = false }
+        lock.unlock()
+        next?.resume()
+    }
+
+    func run<T>(_ body: () async throws -> T) async rethrows -> T {
+        await acquire()
+        defer { release() }
+        return try await body()
+    }
+}
+
 final class MTPItem: FSItem, @unchecked Sendable {
     let fileID: UInt64
-    var path: [String]
-    var isDirectory: Bool
-    var size: UInt64
-    var modified: Date
-    var created: Date
+    // Requests run concurrently, so every property is read and written under its own lock.
+    @Locked var path: [String]
+    @Locked var isDirectory: Bool
+    @Locked var size: UInt64
+    @Locked var modified: Date
+    @Locked var created: Date
     /// Local copy holding unsaved writes (uploaded on close / sync).
-    var localFile: URL?
-    var dirty = false
+    @Locked var localFile: URL? = nil
+    @Locked var dirty = false
+    /// Open for writing: the content is still changing, so only the final close uploads it.
+    @Locked var openForWriting = false
+    /// Deleted or replaced: whatever is still written to it must never reach the phone.
+    @Locked var removed = false
+    /// A write that failed (e.g. the Mac's disk is full): the local copy is incomplete, don't upload it.
+    @Locked var writeError: (any Error)? = nil
+    /// Serializes everything that touches the local copy (writes arrive concurrently).
+    let gate = AsyncGate()
 
     init(fileID: UInt64, path: [String], isDirectory: Bool, size: UInt64 = 0,
          modified: Date = Date(), created: Date = Date()) {
         self.fileID = fileID
-        self.path = path
-        self.isDirectory = isDirectory
-        self.size = size
-        self.modified = modified
-        self.created = created
+        _path = Locked(wrappedValue: path)
+        _isDirectory = Locked(wrappedValue: isDirectory)
+        _size = Locked(wrappedValue: size)
+        _modified = Locked(wrappedValue: modified)
+        _created = Locked(wrappedValue: created)
         super.init()
     }
 
@@ -311,8 +379,12 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
     private var items: [String: MTPItem] = [:]          // by lowercased path
     private var nextID: UInt64 = 3
     private var listings: [String: (Date, [DAVEntry])] = [:]
+    private var generations: [String: Int] = [:]        // bumped by invalidate()
     private var quota: (available: UInt64, used: UInt64) = (0, 0)
+    private var quotaDate = Date.distantPast
+    private var quotaRefreshing = false
     private let scratch: URL
+    private let scratchLock: Int32
 
     /// Virtual `.VolumeIcon.icns` (a phone) served from memory, so Finder shows a phone icon
     /// without anything being written to the device.
@@ -325,7 +397,9 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
         self.client = client
         root = MTPItem(fileID: FSItem.Identifier.rootDirectory.rawValue, path: [], isDirectory: true)
         scratch = FileManager.default.temporaryDirectory.appendingPathComponent("mtpfs-\(UUID().uuidString)")
+        Self.removeStaleScratch()
         try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        scratchLock = Self.lockScratch(scratch)
         super.init(volumeID: FSVolume.Identifier(uuid: UUID.stable(for: name + "/volume")),
                    volumeName: FSFileName(string: MTPFileSystem.mountPointName(name)))
         items[""] = root
@@ -336,6 +410,23 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
                 it.localFile = f
                 iconItem = it
             }
+        }
+    }
+
+    /// Held while the volume lives, so another volume can tell this folder is in use.
+    private static func lockScratch(_ dir: URL) -> Int32 {
+        open(dir.appendingPathComponent(".lock").path, O_RDWR | O_CREAT | O_EXLOCK | O_NONBLOCK | O_CLOEXEC, 0o600)
+    }
+
+    /// Deletes (possibly multi-GB) leftovers of volumes whose process was killed.
+    private static func removeStaleScratch() {
+        let fm = FileManager.default
+        for d in (try? fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
+        where d.lastPathComponent.hasPrefix("mtpfs-") {
+            let fd = lockScratch(d)
+            guard fd >= 0 else { continue }
+            try? fm.removeItem(at: d)
+            close(fd)
         }
     }
 
@@ -389,7 +480,7 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
                     it.modified = entry.modified
                     it.created = entry.created
                 }
-                it.path = path
+                if it.path != path { it.path = path }
                 return it
             }
             let it = MTPItem(fileID: nextID, path: path, isDirectory: entry.isDirectory, size: entry.size,
@@ -420,14 +511,25 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
     }
 
     private func invalidate(_ dir: [String]) {
-        locked { listings[dir.joined(separator: "/").lowercased()] = nil }
+        let key = dir.joined(separator: "/").lowercased()
+        locked { listings[key] = nil; generations[key, default: 0] += 1 }
     }
 
     private func listing(_ dir: [String]) async throws -> [DAVEntry] {
         let key = dir.joined(separator: "/").lowercased()
         if let cached = locked({ listings[key] }), Date().timeIntervalSince(cached.0) < 3 { return cached.1 }
-        let entries = try await client.propfind(dir, depth: 1, directory: true)
-        locked { listings[key] = (Date(), entries) }
+        var entries: [DAVEntry] = []
+        for _ in 0..<3 {
+            let generation = locked { generations[key] }
+            entries = try await client.propfind(dir, depth: 1, directory: true)
+            // If the folder changed meanwhile (an upload finished), this answer may be the old one.
+            let current = locked {
+                guard generations[key] == generation else { return false }
+                listings[key] = (Date(), entries)
+                return true
+            }
+            if current { break }
+        }
         return entries
     }
 
@@ -466,36 +568,82 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
     }
 
     /// Makes sure a file has a local copy to write into (fetching its current content first).
+    /// Call with the item's gate held.
     private func ensureLocal(_ it: MTPItem) async throws -> URL {
         if let f = it.localFile { return f }
         let f = scratch.appendingPathComponent(UUID().uuidString)
-        if it.size > 0 {
+        if it.size > 0, !it.removed {
             try await client.download(it.path, to: f)
         } else {
-            FileManager.default.createFile(atPath: f.path, contents: nil)
+            try Data().write(to: f)
         }
         it.localFile = f
         return f
     }
 
+    /// Changes the local copy with the item's gate held, remembering a failure so that an
+    /// incomplete file is never uploaded as if it were whole.
+    private func modify(_ it: MTPItem, fresh: Bool = false, _ body: @escaping (FileHandle) throws -> Void) async throws {
+        try await it.gate.run {
+            do {
+                if fresh {
+                    // Emptied: no need to fetch the old content first.
+                    if it.localFile == nil {
+                        let f = self.scratch.appendingPathComponent(UUID().uuidString)
+                        try Data().write(to: f)
+                        it.localFile = f
+                    }
+                    it.writeError = nil
+                }
+                let h = try FileHandle(forWritingTo: try await self.ensureLocal(it))
+                defer { try? h.close() }
+                try body(h)
+                it.dirty = true
+            } catch {
+                let e = DAVClient.posix(from: error)
+                it.writeError = e
+                throw e
+            }
+        }
+    }
+
+    /// Forgets unsaved writes. Call with the item's gate held.
+    private func discardLocal(_ it: MTPItem) {
+        let f = it.localFile
+        it.localFile = nil
+        it.dirty = false
+        it.writeError = nil
+        if let f { try? FileManager.default.removeItem(at: f) }
+    }
+
     /// Uploads unsaved writes.
     private func flush(_ it: MTPItem) async throws {
+        try await it.gate.run { try await self.flushLocked(it) }
+    }
+
+    private func flushLocked(_ it: MTPItem) async throws {
+        if it.removed { return discardLocal(it) }
+        if let e = it.writeError {
+            invalidate(Array(it.path.dropLast()))
+            discardLocal(it)
+            throw e
+        }
         guard it.dirty, let f = it.localFile else { return }
         log.info("upload \(it.path.joined(separator: "/"), privacy: .public)")
         try await client.put(it.path, from: f)
-        it.dirty = false
         if let s = (try? FileManager.default.attributesOfItem(atPath: f.path)[.size] as? NSNumber)?.uint64Value { it.size = s }
         it.modified = Date()
-        try? FileManager.default.removeItem(at: f)
-        it.localFile = nil
+        // Drop the old listing before clearing `dirty`, or a lookup could bring back the old size.
         invalidate(Array(it.path.dropLast()))
+        discardLocal(it)
+        refreshQuotaInBackground()
     }
 
     private func run<T>(_ reply: @escaping (T?, (any Error)?) -> Void, _ body: @escaping () async throws -> T) {
         Task {
             do { reply(try await body(), nil) } catch {
                 log.error("op failed: \(String(describing: error), privacy: .public)")
-                reply(nil, error)
+                reply(nil, DAVClient.posix(from: error))
             }
         }
     }
@@ -504,7 +652,7 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
         Task {
             do { try await body(); reply(nil) } catch {
                 log.error("op failed: \(String(describing: error), privacy: .public)")
-                reply(error)
+                reply(DAVClient.posix(from: error))
             }
         }
     }
@@ -525,7 +673,8 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
 
     var volumeStatistics: FSStatFSResult {
         let r = FSStatFSResult(fileSystemTypeName: "mtpfs")
-        let q = locked { quota }
+        let (q, age) = locked { (quota, Date().timeIntervalSince(quotaDate)) }
+        if age > 10 { refreshQuotaInBackground() }
         let total = q.available + q.used
         r.blockSize = 4096
         r.ioSize = 1 << 20
@@ -542,12 +691,33 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
 
     var maximumLinkCount: Int { 1 }
     var maximumNameLength: Int { 255 }
+    /// Without this the volume reports _PC_FILESIZEBITS = 0 and Finder refuses to copy large files
+    /// ("too large for the volume's format") before writing a single byte.
+    var maximumFileSizeInBits: Int { 64 }
     var restrictsOwnershipChanges: Bool { true }
     var truncatesLongNames: Bool { false }
 
-    private func refreshQuota() async {
-        guard let e = try? await client.propfind([], depth: 0, directory: true).first else { return }
-        if let a = e.quotaAvailable, let u = e.quotaUsed { locked { quota = (a, u) } }
+    private func refreshQuota(fresh: Bool) async {
+        let e = try? await client.propfind([], depth: 0, directory: true, freshQuota: fresh).first
+        locked {
+            if let a = e?.quotaAvailable, let u = e?.quotaUsed { quota = (a, u) }
+            quotaDate = Date()
+        }
+    }
+
+    /// Free space changes as files come and go; Finder refuses copies based on it. Never waits:
+    /// the phone answers only after a running transfer.
+    private func refreshQuotaInBackground() {
+        let start = locked { () -> Bool in
+            if quotaRefreshing { return false }
+            quotaRefreshing = true
+            return true
+        }
+        guard start else { return }
+        Task {
+            await refreshQuota(fresh: true)
+            locked { quotaRefreshing = false }
+        }
     }
 
     // MARK: Lifecycle
@@ -558,20 +728,24 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
         Task {
             for it in locked({ Array(items.values) }) where it.dirty { try? await flush(it) }
             try? FileManager.default.removeItem(at: scratch)
+            if scratchLock >= 0 { close(scratchLock) }
             replyHandler()
         }
     }
 
     func synchronize(flags: FSSyncFlags, replyHandler: @escaping ((any Error)?) -> Void) {
         runVoid(replyHandler) {
-            for it in self.locked({ Array(self.items.values) }) where it.dirty { try await self.flush(it) }
+            // A file still being written is uploaded by its last close, not half-finished from here.
+            for it in self.locked({ Array(self.items.values) }) where it.dirty && !it.openForWriting {
+                try await self.flush(it)
+            }
         }
     }
 
     func activate(options: FSTaskOptions, replyHandler: @escaping (FSItem?, (any Error)?) -> Void) {
         run(replyHandler) {
             _ = try await self.client.propfind([], depth: 0, directory: true)   // fail early if the app is gone
-            await self.refreshQuota()
+            await self.refreshQuota(fresh: false)
             await self.loadCustomIcon()
             return self.root
         }
@@ -668,11 +842,8 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
         guard let it = item as? MTPItem else { return replyHandler(nil, POSIXError(.ENOENT)) }
         run(replyHandler) {
             if newAttributes.isValid(.size), !it.isDirectory {
-                let f = try await self.ensureLocal(it)
-                let h = try FileHandle(forWritingTo: f)
-                try h.truncate(atOffset: newAttributes.size)
-                try h.close()
-                it.dirty = true
+                let size = newAttributes.size
+                try await self.modify(it, fresh: size == 0) { try $0.truncate(atOffset: size) }
             }
             if newAttributes.isValid(.modifyTime) {
                 let t = newAttributes.modifyTime
@@ -767,11 +938,16 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
         guard let it = item as? MTPItem, let dir = directory as? MTPItem else { return replyHandler(POSIXError(.ENOENT)) }
         if it === iconItem { return replyHandler(POSIXError(.EPERM)) }
         runVoid(replyHandler) {
-            try await self.client.delete(it.path, directory: it.isDirectory)
-            if let f = it.localFile { try? FileManager.default.removeItem(at: f) }
-            it.dirty = false
+            // Behind the gate: a delete must not overtake an upload, or the file would come back.
+            try await it.gate.run {
+                try await self.client.delete(it.path, directory: it.isDirectory)
+                it.removed = true
+                it.size = 0
+                self.discardLocal(it)
+            }
             self.forget(it)
             self.invalidate(dir.path)
+            self.refreshQuotaInBackground()
         }
     }
 
@@ -784,8 +960,17 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
             let newName = try self.name(destinationName)
             try await self.flush(it)
             let newPath = dst.path + [newName]
-            try await self.client.move(it.path, to: newPath, directory: it.isDirectory, overwrite: overItem != nil)
-            if let over = overItem as? MTPItem { self.forget(over) }
+            if let over = overItem as? MTPItem, over !== it {
+                try await over.gate.run {
+                    try await self.client.move(it.path, to: newPath, directory: it.isDirectory, overwrite: true)
+                    over.removed = true      // its unsaved writes must not overwrite the file now here
+                    over.size = 0
+                    self.discardLocal(over)
+                }
+                self.forget(over)
+            } else {
+                try await self.client.move(it.path, to: newPath, directory: it.isDirectory, overwrite: overItem != nil)
+            }
             self.locked {
                 let oldKey = it.key
                 self.items[oldKey] = nil
@@ -809,6 +994,7 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
     // MARK: Open / close
 
     func openItem(_ item: FSItem, modes: FSVolume.OpenModes, replyHandler: @escaping ((any Error)?) -> Void) {
+        if modes.contains(.write) { (item as? MTPItem)?.openForWriting = true }
         replyHandler(nil)
     }
 
@@ -816,6 +1002,7 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
         guard let it = item as? MTPItem else { return replyHandler(nil) }
         // `modes` are the modes still open; upload once nothing keeps the file open for writing.
         if modes.contains(.write) { return replyHandler(nil) }
+        it.openForWriting = false
         runVoid(replyHandler) { try await self.flush(it) }
     }
 
@@ -828,8 +1015,8 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
         Task {
             do {
                 let data: Data
-                if let f = it.localFile {
-                    let h = try FileHandle(forReadingFrom: f)
+                // The local copy goes away once uploaded; then read from the phone.
+                if let f = it.localFile, let h = try? FileHandle(forReadingFrom: f) {
                     try h.seek(toOffset: UInt64(offset))
                     data = try h.read(upToCount: want) ?? Data()
                     try h.close()
@@ -854,12 +1041,10 @@ final class MTPVolume: FSVolume, FSVolume.Operations, FSVolume.ReadWriteOperatio
         if it === iconItem { return replyHandler(0, POSIXError(.EPERM)) }
         Task {
             do {
-                let f = try await ensureLocal(it)
-                let h = try FileHandle(forWritingTo: f)
-                try h.seek(toOffset: UInt64(offset))
-                try h.write(contentsOf: contents)
-                try h.close()
-                it.dirty = true
+                try await modify(it) { h in
+                    try h.seek(toOffset: UInt64(offset))
+                    try h.write(contentsOf: contents)
+                }
                 replyHandler(contents.count, nil)
             } catch {
                 replyHandler(0, error)

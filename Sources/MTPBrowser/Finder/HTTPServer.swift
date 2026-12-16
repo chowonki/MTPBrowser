@@ -208,17 +208,29 @@ final class HTTPConnection: @unchecked Sendable {
             let length = Int(req.header("content-length") ?? "") ?? 0
             let toFile = req.method == "PUT"
             var fileHandle: FileHandle?
+            var spoolFailed = false      // e.g. the Mac's disk is full: never upload a truncated file
+            defer { if let f = req.bodyFile { try? FileManager.default.removeItem(at: f) } }
             if toFile {
                 let u = FileManager.default.temporaryDirectory
                     .appendingPathComponent("MTPBrowser-put-\(UUID().uuidString)")
                 FileManager.default.createFile(atPath: u.path, contents: nil)
                 fileHandle = try? FileHandle(forWritingTo: u)
+                spoolFailed = fileHandle == nil
                 req.bodyFile = u
             }
             func consume(_ n: Int) {
                 let piece = buffer.prefix(n)
-                if let fh = fileHandle { try? fh.write(contentsOf: piece) } else { req.body.append(piece) }
-                buffer.removeFirst(n)
+                if toFile {
+                    if !spoolFailed {
+                        do { try autoreleasepool { try fileHandle?.write(contentsOf: piece) } } catch {
+                            MTPLog.log("PUT spool failed: \(error)")
+                            spoolFailed = true
+                        }
+                    }
+                } else { req.body.append(piece) }
+                // removeFirst only moves the start index: the storage would keep growing with every
+                // append until it held the whole body. Start over with a fresh buffer instead.
+                if n == buffer.count { buffer = Data() } else { buffer.removeFirst(n) }
             }
             if chunked {
                 while true {
@@ -237,7 +249,7 @@ final class HTTPConnection: @unchecked Sendable {
                         consume(n); left -= n
                     }
                     guard await fill(2) else { return }
-                    buffer.removeFirst(2)
+                    buffer = Data(buffer.dropFirst(2))
                 }
             } else if length > 0 {
                 var left = length
@@ -249,9 +261,8 @@ final class HTTPConnection: @unchecked Sendable {
             }
             try? fileHandle?.close()
 
-            let resp = await handler(req)
+            let resp = spoolFailed ? .status(507) : await handler(req)
             MTPLog.log("HTTP \(req.method) \(req.rawPath) depth=\(req.header("depth") ?? "-") → \(resp.status)")
-            if let f = req.bodyFile { try? FileManager.default.removeItem(at: f) }
             guard await write(resp, isHead: req.method == "HEAD") else { return }
             if req.header("connection")?.lowercased() == "close" { return }
         }

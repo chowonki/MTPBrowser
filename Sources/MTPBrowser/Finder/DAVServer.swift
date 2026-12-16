@@ -48,6 +48,23 @@ actor DAVServer {
 
     func update(storages: [MTPStorage]) { self.storages = storages }
 
+    /// Asks the phone for its current free space (kept as it was if the phone doesn't answer).
+    private func refreshSpace() async {
+        for s in storages {
+            guard let now = try? await device.storageInfo(s.id) else { continue }
+            if let i = storages.firstIndex(where: { $0.id == s.id }) { storages[i] = now }
+        }
+    }
+
+    /// Folders and spool files left by a run that was killed; they can be as large as the files copied.
+    static func removeLeftovers() {
+        let fm = FileManager.default
+        for u in (try? fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
+        where u.lastPathComponent.hasPrefix("MTPBrowser-put-") || u.lastPathComponent.hasPrefix("MTPBrowser-dav-") {
+            try? fm.removeItem(at: u)
+        }
+    }
+
     /// Drop cached listings (call after the app itself changed something on the device).
     func invalidateAll() { listings.removeAll() }
 
@@ -222,6 +239,7 @@ actor DAVServer {
     private func propfind(_ req: HTTPRequest) async throws -> HTTPResponse {
         guard let comps = components(req.rawPath) else { return .status(404) }
         let depth = req.header("depth") ?? "1"
+        if req.header("x-mtp-fresh-quota") != nil { await refreshSpace() }
         guard let node = try await resolve(comps) else { return .status(404) }
         var body = "<?xml version=\"1.0\" encoding=\"utf-8\"?><D:multistatus xmlns:D=\"DAV:\">"
 
@@ -378,9 +396,16 @@ actor DAVServer {
         if let old = existing {
             if old.isFolder { return .status(405) }
             // Upload under a temporary name first, then swap, so a failed write never loses the original.
-            let temp = ".mtpbrowser-\(UUID().uuidString.prefix(8))-" + name
+            // (Only the extension of the real name: the whole name could exceed the 255-byte limit.)
+            let ext = (name as NSString).pathExtension
+            let temp = ".mtpbrowser-\(UUID().uuidString.prefix(8))" + (ext.isEmpty ? "" : "." + ext)
             let new = try await device.upload(file: src, name: temp, storage: storage.id, parent: parent)
-            try await device.delete(old.handle)
+            do {
+                do { try await device.delete(old.handle) } catch MTPError.response(code: 0x2009, _) {}   // already gone
+            } catch {
+                try? await device.delete(new.handle)     // the original is still there
+                throw error
+            }
             try await device.rename(new.handle, to: name)
         } else {
             _ = try await device.upload(file: src, name: name, storage: storage.id, parent: parent)

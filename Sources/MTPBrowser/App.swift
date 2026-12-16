@@ -8,6 +8,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         MainActor.assumeIsolated {
+            // Only when no other copy is running: its spool files are in the same folder.
+            if NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "").count <= 1 {
+                DAVServer.removeLeftovers()
+            }
             _ = DeviceManager.shared
             CopyProgressController.shared.start()
             BrowserRegistry.shared.newWindow()
